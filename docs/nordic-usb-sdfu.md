@@ -57,13 +57,15 @@ The upstream Adafruit 0.11.0 implementation already receives CDC data through Ti
 
 Therefore, a second independent CDC reader or a second concurrently active SLIP decoder must **not** be added. Both would compete for the same CDC byte stream. The Nordic object protocol needs a deliberate dispatcher at the shared decoded-SLIP-frame boundary (or a mutually exclusive transport mode selected before DFU starts), so a Nordic frame is never interpreted as an HCI header and vice versa.
 
-The upstream HCI validator provides a safe first-byte discriminator for the current protocol versions: HCI reliable data frames require both `DATA_INTEGRITY_MASK` (0x40) and `RELIABLE_PKT_MASK` (0x80) in byte 0, so `(packet[0] & 0xC0) == 0xC0`; Nordic SDFU requests begin with command opcodes 0x01 through 0x0C. Dispatch Nordic requests before calling the HCI packet-type decoder whenever this HCI header predicate is false, and reject unknown/short frames rather than forwarding them to either parser. This conclusion is based on the actual upstream `hci_transport.c` validation logic, not on SLIP framing alone.
+A first-byte-only discriminator is **not safe**. HCI reliable vendor-specific packets set both `DATA_INTEGRITY_MASK` (0x40) and `RELIABLE_PKT_MASK` (0x80), but HCI acknowledgement packets do not; their first byte can overlap Nordic request opcodes 0x01–0x0C. A Nordic request must therefore not be routed merely because `(packet[0] & 0xC0) != 0xC0`. The implementation must validate the complete HCI ACK/vendor packet grammar and the complete Nordic command grammar, and reject ambiguous frames. Prefer an explicit mutually-exclusive Nordic DFU session latch after a fully validated initial Nordic command, with a defined reset/timeout exit, while ensuring an already-valid HCI ACK or vendor packet is handled by the legacy path. Add adversarial tests for opcode/header collisions before enabling dispatch.
+
+The Nordic USB serial implementation uses its own App USBD CDC ACM stack. This project already uses TinyUSB CDC ACM for the UF2/console composite device. Do not transplant the Nordic USB driver wholesale or add a second CDC stack: adapt only the protocol transport layer to the existing TinyUSB CDC owner and preserve the current descriptors and USB lifecycle.
 
 The legacy serial transport must remain available. The implementation must also preserve TinyUSB CDC+MSC/CDC-only descriptor behavior, UF2 MSC handling, and the current USB lifecycle.
 
 ## Nordic Open Bootloader behavior confirmed
 
-Nordic's nRF5 SDK v15.0.0 Open Bootloader documentation identifies the official USB CDC ACM Open Bootloader example as the USB-only DFU transport. Its security policy is intentionally relaxed compared with Secure Bootloader:
+Nordic's nRF5 SDK v15.2.0 Open Bootloader documentation identifies the official `examples/dfu/open_bootloader` implementation as USB CDC ACM only. Its security policy is intentionally relaxed compared with Secure Bootloader:
 - Application updates may be unsigned.
 - SoftDevice updates may be unsigned when the bootloader does not depend on the SoftDevice.
 - Bootloader updates must be signed.
@@ -80,7 +82,7 @@ Nordic's archived `NordicSemiconductor/pc-nrf-dfu-js` repository is the host-sid
 The Nordic host repository is archived and its license contains Nordic-IC-specific restrictions. Use it to understand protocol sequencing and interoperability; do not copy its implementation into this project without a separate license review. The firmware side should be independently implemented against the documented protocol and the SDK's Open Bootloader behavior.
 
 References:
-- Nordic nRF5 SDK v15.0.0 Open Bootloader: https://docs.nordicsemi.com/r/bundle/nrf5_sdk_v15.0.0/page/ble_sdk_app_open_bootloader.html
+- Nordic nRF5 SDK v15.2.0 Open Bootloader: https://docs.nordicsemi.com/r/bundle/nrf5_sdk_v15.2.0/page/ble_sdk_app_open_bootloader.html
 - Nordic nRF5 SDK v15.0.0 validation and package-generation behavior: https://docs.nordicsemi.com/r/bundle/nrf5_sdk_v15.0.0/page/lib_bootloader_dfu_validation.html
 - Nordic PC host implementation: https://github.com/NordicSemiconductor/pc-nrf-dfu-js
 
