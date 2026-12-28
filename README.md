@@ -6,12 +6,12 @@
 
 ## 主要特性
 
-- **保留原版 nice!nano v2 兼容性**：USB VID/PID、USB 接口描述符、UF2 Board ID 和更新识别信息均沿用上游 nice!nano v2 配置。
+- **保留原版 nice!nano v2 兼容性**：USB 接口描述符、UF2 Board ID 和更新识别信息沿用上游 nice!nano v2 配置；USB VID/PID 使用 Nordic Programmer 的识别值 `0x1915:0x521F`。
 - **可通过原版 nice!nano UF2 更新流程安装**：固件使用 Adafruit Bootloader 专用 UF2 Family ID（`0xD663823C`），目标仍为 nice!nano v2。
 - **不再导出设备自身固件**：隐藏虚拟 U 盘根目录中的 `CURRENT.UF2`，不再将设备 Flash 内容生成并提供为可读取的 UF2 文件。
 - **默认启用 USB UF2 数据区读回限制**：USB 大容量存储读取 UF2 固件数据区时返回零；UF2 写入处理路径仍保留，以便正常更新。
 - **启用 nRF52840 APPROTECT**：最终 HEX 配置 UICR.APPROTECT；UF2 安装路径也会在新 Bootloader 首次启动时设置保护。
-- **设备显示名称**：USB UF2 产品名称和 BLE 模型名称显示为 `kuro?nano`。USB VID/PID 不因 Programmer 适配而修改。
+- **设备显示名称**：USB UF2 产品名称和 BLE 模型名称显示为 `kuro?nano`。USB VID/PID 使用 `0x1915:0x521F` 以匹配官方 Programmer 的 nRF52 USB Serial DFU 识别规则。
 
 ## Nordic nRF Connect Programmer 适配状态
 
@@ -27,7 +27,7 @@ Programmer 的设备发现与设备类型识别是两个阶段。当前公开版
 
 ## 与原版的关系和更新说明
 
-kuro?nano 保留原版 nice!nano 的 USB VID/PID、UF2 Board ID（`nRF52840-nicenano`）及更新目标配置。仅将产品显示名称改为 `kuro?nano`，不会因此改变 USB 板卡身份。
+kuro?nano 保留原版 nice!nano 的 USB 接口、UF2 Board ID（`nRF52840-nicenano`）及更新目标配置。USB VID/PID 为兼容官方 Programmer 而设为 `0x1915:0x521F`，产品显示名称仍为 `kuro?nano`。仅将产品显示名称改为 `kuro?nano`，不会因此改变 USB 板卡身份。
 
 因此，设计目标是可以从原版 nice!nano 的 UF2 Bootloader 更新流程切换到 kuro?nano，同时继续使用面向 nice!nano v2 的固件更新方式。首次切换仍应使用兼容的原版 UF2 更新入口，并确保文件确实针对 nice!nano v2 / nRF52840。
 
