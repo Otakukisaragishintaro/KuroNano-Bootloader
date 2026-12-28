@@ -3,7 +3,7 @@ name: Build kuro?nano bootloader
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, feature/nordic-sdfu-size-guard ]
     paths:
       - ".github/workflows/build.yml"
       - "scripts/**"
