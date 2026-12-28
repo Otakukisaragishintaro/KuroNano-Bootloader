@@ -57,7 +57,9 @@ The upstream Adafruit 0.11.0 implementation already receives CDC data through Ti
 
 Therefore, a second independent CDC reader or a second concurrently active SLIP decoder must **not** be added. Both would compete for the same CDC byte stream. The Nordic object protocol needs a deliberate dispatcher at the shared decoded-SLIP-frame boundary (or a mutually exclusive transport mode selected before DFU starts), so a Nordic frame is never interpreted as an HCI header and vice versa.
 
-The legacy serial transport must remain available. The implementation must also preserve TinyUSB CDC+MSC/CDC-only descriptor behavior, UF2 MSC handling, and the current USB lifecycle. Before choosing packet-level multiplexing, prove that the two decoded packet grammars can be distinguished without ambiguous prefixes; otherwise use an explicit, mutually exclusive DFU mode rather than guessing from arbitrary payload bytes.
+The upstream HCI validator provides a safe first-byte discriminator for the current protocol versions: HCI reliable data frames require both `DATA_INTEGRITY_MASK` (0x40) and `RELIABLE_PKT_MASK` (0x80) in byte 0, so `(packet[0] & 0xC0) == 0xC0`; Nordic SDFU requests begin with command opcodes 0x01 through 0x0C. Dispatch Nordic requests before calling the HCI packet-type decoder whenever this HCI header predicate is false, and reject unknown/short frames rather than forwarding them to either parser. This conclusion is based on the actual upstream `hci_transport.c` validation logic, not on SLIP framing alone.
+
+The legacy serial transport must remain available. The implementation must also preserve TinyUSB CDC+MSC/CDC-only descriptor behavior, UF2 MSC handling, and the current USB lifecycle.
 
 ## Nordic Open Bootloader behavior confirmed
 
