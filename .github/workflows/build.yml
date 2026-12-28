@@ -42,15 +42,31 @@ jobs:
           cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_C_FLAGS=-DENABLE_APPROTECT
           cmake --build build --parallel 2
 
-      - name: Add APPROTECT UICR word and prepare deliverable
+      - name: Finalize protected HEX and create bootloader-update UF2
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex nice_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o nice_nano_bootloader-0.11.0_s140_6.1.1.uf2 nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          test -s nice_nano_bootloader-0.11.0_s140_6.1.1.uf2
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          p = Path("nice_nano_bootloader-0.11.0_s140_6.1.1.uf2")
+          data = p.read_bytes()
+          assert len(data) % 512 == 0, "UF2 size is not a multiple of 512 bytes"
+          blocks = [data[i:i+512] for i in range(0, len(data), 512)]
+          assert all(struct.unpack_from("<I", b, 0)[0] == 0x0A324655 for b in blocks), "Invalid UF2 start magic"
+          assert all(struct.unpack_from("<I", b, 508)[0] == 0x0AB16F30 for b in blocks), "Invalid UF2 end magic"
+          assert all(struct.unpack_from("<I", b, 28)[0] == 0xD663823C for b in blocks), "Wrong UF2 family ID (not bootloader update)"
+          print(f"Validated {len(blocks)} bootloader-update UF2 blocks")
+          PY
 
-      - name: Upload HEX artifact
+      - name: Upload HEX and UF2 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: nice_nano_bootloader-0.11.0_s140_6.1.1
-          path: nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          path: |
+            nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+            nice_nano_bootloader-0.11.0_s140_6.1.1.uf2
           if-no-files-found: error
           retention-days: 90
