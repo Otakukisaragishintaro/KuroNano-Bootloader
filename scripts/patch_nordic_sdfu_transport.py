@@ -98,6 +98,7 @@ static bool nordic_sdfu_request_length_valid(const uint8_t * p_packet,
 static bool nordic_sdfu_frame_handle(const uint8_t * p_packet, uint32_t length)
 {
     uint8_t opcode;
+    UNUSED_VARIABLE(m_nordic_sdfu_prn);
 
     if (!m_nordic_sdfu_session)
     {
