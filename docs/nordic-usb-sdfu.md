@@ -16,13 +16,13 @@ Do not alter the fixed nRF52840 memory layout:
 
 ## Measured flash budget
 
-The size-guard CI build completed successfully on 2026-12-28. Its linker accounting reported:
-- Bootloader code: 32,780 bytes
-- Flash load data (.data initializer): 652 bytes
-- Total FLASH use: 33,432 / 38,912 bytes (85.9%)
-- Remaining FLASH budget: **5,480 bytes**
+The latest completed size-guard CI build on 2026-12-28 (workflow run 52403345691, run #21) reported:
+- Bootloader code: 35,852 bytes
+- Flash load data (.data initializer): 656 bytes
+- Total FLASH use: 36,508 / 38,912 bytes (93.8%)
+- Remaining FLASH budget: **2,404 bytes**
 
-The linker summary's `FLASH: 32780 B` line is code usage and does not include the 652-byte .data load image. New firmware features must be budgeted against the 33,432-byte total, not the code-only figure. The 38 KiB limit is a hard stop; do not move any linker region boundary.
+The earlier 33,432-byte figure was from an older build and is superseded. The linker summary's `text` count and `CodeFlashUsed` accounting are not identical; use the guard's `TotalFlashUsed` value (code plus .data load image) for the hard 38 KiB limit. New firmware features must fit within the remaining 2,404 bytes unless code is safely reduced with behavior-preserving regression tests. Do not move any linker region boundary.
 
 ## Wire protocol
 
