@@ -13,6 +13,16 @@
 - **启用 nRF52840 APPROTECT**：最终 HEX 配置 UICR.APPROTECT；UF2 安装路径也会在新 Bootloader 首次启动时设置保护。
 - **设备显示名称**：USB UF2 产品名称和 BLE 模型名称显示为 `kuro?nano`。
 
+## Nordic nRF Connect Programmer 兼容性
+
+USB DFU 使用上游 Nordic/Adafruit SDK 已有的 CDC Serial DFU 数据通道（HCI/SLIP 封包与 DFU 命令处理），不另起一套 Flash 写入实现。为便于 nRF Connect for Desktop → Programmer 识别设备，USB VID:PID 设置为 Nordic nRF52840 USB DFU 常用的 `1915:521F`。
+
+- 进入 Bootloader 后，Programmer 应能识别设备的 USB CDC DFU 接口。
+- 在 Programmer 中选择设备，添加面向应用区的 HEX，再点击 Write。
+- 不启用固件签名校验；保留 Nordic DFU 协议自身的传输校验和写入流程。
+- 该入口与 UF2 / Adafruit Serial DFU 共用现有 Bootloader；不会把 USB CDC Serial DFU 误当作 UF2。
+- 本次修改只调整 USB 设备识别 VID/PID，DFU 协议处理仍由上游现有实现负责。必须以实际设备连接 nRF Connect Programmer 完成写入测试后，才能认定端到端兼容。
+
 ## 与原版的关系和更新说明
 
 kuro?nano 保留原版 nice!nano 的 UF2 Board ID（`nRF52840-nicenano`）及更新目标配置。设备显示名称改为 `kuro?nano`，不会因此改变板卡身份。
