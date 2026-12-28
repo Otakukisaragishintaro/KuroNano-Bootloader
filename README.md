@@ -19,7 +19,7 @@
 
 **这还不代表已经兼容 nRF Connect Programmer 的 HEX 写入流程。** 当前上游代码虽然包含 USB CDC、SLIP 和旧版 Serial DFU，但 Programmer 使用的 Nordic USB SDFU 还要求匹配其 DFU 对象命令流程（Create / Write / Select / Checksum / Execute）及对应的初始化包处理。仅修改 VID/PID 不足以完成协议兼容。
 
-后续需要移植或适配 Nordic Open USB Bootloader 的非签名 DFU 命令处理，并复用现有 Flash 写入和应用有效性管理。目标是不启用数字签名验证，同时保留必要的 CRC / 数据完整性检查，以及现有 UF2 和 Adafruit Serial DFU 路径。
+后续按 Nordic Open Bootloader 的 USB CDC ACM SDFU 协议适配。Nordic 官方 Open Bootloader 的安全策略允许 Application 更新使用未签名包；当 Bootloader 不依赖 SoftDevice 时，也允许 SoftDevice 更新使用未签名包，但 Bootloader 自身更新仍要求签名。组合 ZIP 通常由 Programmer 按 manifest 拆成多个连续 DFU 事务（先 SoftDevice + Bootloader，再 Application），而不是要求 Bootloader 一次接收混合镜像。我们将复用现有 Flash 写入和应用有效性管理，并保留镜像完整性、兼容性、CRC / offset 检查，以及现有 UF2 和 Adafruit Serial DFU 路径。
 
 在完成协议移植、CI 编译和实际 Programmer HEX 写入测试前，请勿把当前构建当作已支持 Nordic Programmer 的正式版本使用。
 
