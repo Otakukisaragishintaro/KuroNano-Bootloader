@@ -1,6 +1,6 @@
 # Nordic USB Serial DFU compatibility plan
 
-Status: protocol research and compatibility requirements are documented. The experimental Set-PRN/MTU-only dispatcher was removed from the build because it was not a complete DFU implementation and had not passed the firmware build. No Nordic Secure DFU object protocol is currently enabled.
+Status: the experimental Set-PRN/MTU-only dispatcher and its obsolete test were removed. The host-side reference codec tests pass, but no Nordic Serial DFU command dispatcher or firmware object protocol is implemented. The latest cleanup CI run has passed the host tests and is still in the upstream checkout/build stage; no new firmware artifact has been produced.
 
 ## Scope
 
@@ -36,17 +36,19 @@ SLIP bytes:
 
 A response packet begins with 0x60, followed by the request opcode, result code, and response payload. Successful result code is 0x01. Error responses must be returned for malformed, unsupported, out-of-state, or out-of-range requests.
 
-Protocol commands and current firmware implementation status:
-- 0x01 Create Object: object type (1 = command/init, 2 = data) and uint32 little-endian size. Firmware: not yet implemented; returns explicit unsupported response.
-- 0x02 Set PRN: uint16 little-endian receipt-notification interval. Firmware: implemented for initial negotiation; packet notifications are not yet implemented.
-- 0x03 Checksum: return uint32 little-endian received offset and CRC32. Firmware: not yet implemented.
-- 0x04 Execute: finalize the current object/chunk. Firmware: not yet implemented.
-- 0x06 Select Object: object type; response is max object size, current offset, current CRC32 (three uint32 little-endian values). Firmware: not yet implemented.
-- 0x07 Get Serial MTU: response is uint16 little-endian MTU. Firmware: implemented with a conservative 64-byte full-speed USB wire MTU.
-- 0x08 Write: followed by raw object data bytes. Firmware: not yet implemented.
-- 0x0C Abort: abort the in-progress update and return to a safe DFU state. Firmware: not yet implemented.
+Protocol commands required for compatibility (none are currently implemented in firmware):
+- 0x00 Protocol Version: optional in later Nordic SDK revisions; respond with the supported protocol version if the host requests it.
+- 0x01 Create Object: object type (1 = command/init, 2 = data) and uint32 little-endian size.
+- 0x02 Set PRN: uint16 little-endian receipt-notification interval; requires notifications at the configured packet interval.
+- 0x03 Checksum: return uint32 little-endian received offset and CRC32.
+- 0x04 Execute: finalize and validate the current object/chunk.
+- 0x06 Select Object: object type; response is max object size, current offset, current CRC32 (three uint32 little-endian values).
+- 0x07 Get Serial MTU: response is uint16 little-endian MTU.
+- 0x08 Write: followed by raw object data bytes; enforce word alignment and object bounds.
+- 0x09 Ping: optional in later Nordic SDK revisions; echo the request identifier.
+- 0x0C Abort: abort the in-progress update and return to a safe DFU state.
 
-The Programmer sends a Set PRN request and reads its acknowledgement, then requests MTU. The current firmware responds to these two negotiation commands only. It explicitly rejects all object operations; do not use this build to flash firmware yet. The remaining object store, CRC32/offset tracking, protobuf init command parser, and flash activation adapter are the next implementation stage.
+The host-side codec tests validate framing and packet grammar only. There is currently no Nordic command dispatcher or firmware response path, and no Create/Write/Checksum/Execute/Select/Abort implementation. Do not use the current firmware to flash through Nordic Programmer.
 
 ## Existing USB receive path and required dispatch point
 
