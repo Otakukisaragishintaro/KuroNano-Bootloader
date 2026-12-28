@@ -6,7 +6,7 @@ Status: protocol research and integration constraints documented; no Nordic SDFU
 
 Target the USB CDC ACM serial transport used by nRF Connect for Desktop Programmer for nRF52840 devices (VID:PID 1915:521F). The implementation target includes Application, SoftDevice, Bootloader, and combined firmware packages. Digital signature verification is not required by this project, but image integrity, compatibility, component-size, and flash-range validation remain mandatory.
 
-The existing Adafruit single-bank and dual-bank engines natively support Application-only, SoftDevice-only, Bootloader-only, and SoftDevice + Bootloader updates. Both engines explicitly reject Application combined with SoftDevice and/or Bootloader. The bootloader settings structure records `app_image_size` during a SoftDevice update, but the current startup recovery path swaps SoftDevice and Bootloader images and then clears the staged image metadata without installing that Application image. Therefore, full multi-component package support requires a deliberate staged-Application recovery step after SD/BL relocation, plus settings-state and power-loss recovery changes; simply removing the rejection check is unsafe. This gap exists in both existing DFU engine variants and must be resolved before claiming full combined-package support.
+The existing Adafruit single-bank and dual-bank engines natively support Application-only, SoftDevice-only, Bootloader-only, and SoftDevice + Bootloader updates. They reject a *single init command* that describes Application together with SoftDevice and/or Bootloader. That limitation does not by itself prevent support for a standard Nordic combined ZIP package: Nordic's package manifest can contain two sequential update entries, with SoftDevice + Bootloader (if present) as one update and Application as a separate update. Nordic's PC DFU implementation reads each manifest entry and executes the updates sequentially. For USB SDFU, it waits for the target to disconnect after each firmware image and re-discovers the same device by serial number before continuing. Therefore, the correct compatibility path is to support the standard sequence of separate Nordic DFU transactions, reusing the existing SD+BL activation path followed by a fresh Application-only transaction. Do not invent a staged-Application recovery mechanism unless tests prove the actual Programmer package format requires one.
 
 Do not alter the fixed nRF52840 memory layout:
 - Bootloader executable FLASH: 0xF4000..0xFD800 (38 KiB)
@@ -58,6 +58,29 @@ The upstream Adafruit 0.11.0 implementation already receives CDC data through Ti
 Therefore, a second independent CDC reader or a second concurrently active SLIP decoder must **not** be added. Both would compete for the same CDC byte stream. The Nordic object protocol needs a deliberate dispatcher at the shared decoded-SLIP-frame boundary (or a mutually exclusive transport mode selected before DFU starts), so a Nordic frame is never interpreted as an HCI header and vice versa.
 
 The legacy serial transport must remain available. The implementation must also preserve TinyUSB CDC+MSC/CDC-only descriptor behavior, UF2 MSC handling, and the current USB lifecycle. Before choosing packet-level multiplexing, prove that the two decoded packet grammars can be distinguished without ambiguous prefixes; otherwise use an explicit, mutually exclusive DFU mode rather than guessing from arbitrary payload bytes.
+
+## Nordic Open Bootloader behavior confirmed
+
+Nordic's nRF5 SDK v15.0.0 Open Bootloader documentation identifies the official USB CDC ACM Open Bootloader example as the USB-only DFU transport. Its security policy is intentionally relaxed compared with Secure Bootloader:
+- Application updates may be unsigned.
+- SoftDevice updates may be unsigned when the bootloader does not depend on the SoftDevice.
+- Bootloader updates must be signed.
+- Single-bank application updates are preferred.
+
+The exact compile-time signature policy differs across SDK releases/configurations, so do not copy macro names blindly. Confirm the selected SDK's `sdk_config.h` and validation implementation before setting the policy. We may choose to require signatures for Bootloader updates while allowing unsigned Application / SoftDevice updates under the same dependency condition, or require signatures more broadly if that is necessary for a safe migration. Image hash, hardware compatibility, SoftDevice requirement, version, size, and destination-range checks remain mandatory regardless of signature policy.
+
+Nordic's archived `NordicSemiconductor/pc-nrf-dfu-js` repository is the host-side interoperability reference used by nRF Connect. Its behavior confirms the multi-component flow:
+- `DfuUpdates.fromZipFile()` parses `manifest.json` and materializes each manifest entry as a distinct `{ initPacket, firmwareImage }` update.
+- `DfuOperation.performNextUpdate()` sends each update sequentially: init packet first, firmware image second, then the next manifest entry.
+- `DfuTransportUsbSerial.sendFirmwareImage()` waits for the target to disconnect after each update. The transport then searches for the same serial number and opens the re-enumerated USB CDC port for the next update.
+- Thus a standard SoftDevice + Bootloader + Application package is not necessarily one mixed firmware object. It is a sequence of DFU transactions; the Application transaction follows the SD/BL transaction after the bootloader has completed its activation/reboot.
+
+The Nordic host repository is archived and its license contains Nordic-IC-specific restrictions. Use it to understand protocol sequencing and interoperability; do not copy its implementation into this project without a separate license review. The firmware side should be independently implemented against the documented protocol and the SDK's Open Bootloader behavior.
+
+References:
+- Nordic nRF5 SDK v15.0.0 Open Bootloader: https://docs.nordicsemi.com/r/bundle/nrf5_sdk_v15.0.0/page/ble_sdk_app_open_bootloader.html
+- Nordic nRF5 SDK v15.0.0 validation and package-generation behavior: https://docs.nordicsemi.com/r/bundle/nrf5_sdk_v15.0.0/page/lib_bootloader_dfu_validation.html
+- Nordic PC host implementation: https://github.com/NordicSemiconductor/pc-nrf-dfu-js
 
 ## Init command and validation
 
