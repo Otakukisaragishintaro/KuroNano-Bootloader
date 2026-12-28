@@ -48,7 +48,7 @@ Protocol commands required for compatibility (none are currently implemented in 
 - 0x09 Ping: optional in later Nordic SDK revisions; echo the request identifier.
 - 0x0C Abort: abort the in-progress update and return to a safe DFU state.
 
-The host-side codec tests validate framing and packet grammar only. There is currently no Nordic command dispatcher or firmware response path, and no Create/Write/Checksum/Execute/Select/Abort implementation. Do not use the current firmware to flash through Nordic Programmer.
+The host-side codec tests validate framing and packet grammar only. A first bounded C protobuf parser now exists under `firmware/nordic_init_parser.c`, with a standalone host test under `tests/c_nordic_init_parser_test.c`; it parses unsigned and signed Packet envelopes, INIT metadata, packed/unpacked `sd_req`, and SHA-256 hash metadata, and rejects malformed or inconsistent component declarations. It deliberately does not authenticate signatures, calculate the image SHA-256, enforce the board-specific version/flash policy, or access flash. It is not yet linked into the bootloader or connected to the USB receive path. There is still no Nordic command dispatcher or firmware response path, and no Create/Write/Checksum/Execute/Select/Abort implementation. Do not use the current firmware to flash through Nordic Programmer.
 
 ## Existing USB receive path and required dispatch point
 
@@ -158,3 +158,10 @@ These findings narrow the implementation work to three independently testable pi
 3. An adapter that validates the Nordic image hash and then invokes the existing Adafruit update engine without changing flash layout or bypassing its activation/settings logic.
 
 Until all three pieces and the device-level transfer sequence are complete, the firmware must not be advertised as Nordic Programmer flash-compatible.
+
+
+## Parser milestone (in progress)
+
+The first firmware-side building block is a freestanding, allocation-free C parser in `firmware/nordic_init_parser.c`. It is intentionally kept outside the Adafruit upstream tree for now so it can be compiled and fuzzed on the host before it is connected to USB or flash operations. Its input is bounded to 1024 bytes; nested protobuf lengths, varints, wire types, duplicate scalar fields, the repeated `sd_req` count, hash algorithm/length, and component-size/type consistency are checked. The parser accepts the standard unsigned Packet and signed-command envelope syntax, but does not verify a signature.
+
+CI now compiles this C parser with `-Wall -Wextra -Werror` and runs a host test vector before attempting the ARM bootloader build. This is a parser-only milestone, not a usable DFU transport. Next gates are broader malformed-input tests, explicit hardware/version/SoftDevice policy, SHA-256 verification over the transferred firmware object, and only then the shared-SLIP command/session implementation.
