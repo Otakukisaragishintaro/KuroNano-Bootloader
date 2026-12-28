@@ -5,6 +5,7 @@ from patch_nordic_sdfu_transport import patch_source
 
 FIXTURE = """#define ACK_BUF_SIZE 5u
 static tx_state_t m_tx_state;
+static uint8_t                         m_rx_ack_buffer[ACK_BUF_SIZE];
 void slip_event_handle(hci_slip_evt_t event)
 {
     switch (event.evt_type)
