@@ -95,7 +95,9 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
             if (o->sd_req_count >= KURO_NORDIC_MAX_SD_REQ ||
                 !read_varint(&r, &v)) return false;
             o->sd_req[o->sd_req_count++] = v;
-        } else if (f == 3) {\n            return false;\n        } else if (f == 8) {
+        } else if (f == 3) {
+            return false;
+        } else if (f == 8) {
             if (w != 2 || (seen & (1u << 7)) || !read_bytes(&r, &b, &len) ||
                 !parse_hash(b, len, o)) return false;
             seen |= (1u << 7);
