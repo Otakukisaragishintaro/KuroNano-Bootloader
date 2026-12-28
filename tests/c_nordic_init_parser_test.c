@@ -42,8 +42,8 @@ int main(void)
 
     /* An unsupported hash algorithm must not be accepted. */
     memcpy(mutated, valid_application, sizeof(mutated));
-    mutated[26] = 0x08;
-    mutated[27] = 0x02;
+    mutated[24] = 0x08;
+    mutated[25] = 0x02;
     assert(!kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
 
     /* An overlong/overflowing 32-bit varint must be rejected. */
