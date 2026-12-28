@@ -35,6 +35,8 @@ jobs:
           cp scripts/hide_current_uf2.py upstream/scripts_hide_current_uf2.py
           cd upstream
           python3 scripts_hide_current_uf2.py
+          cp ../scripts/enable_approtect_runtime.py ./scripts_enable_approtect_runtime.py
+          python3 scripts_enable_approtect_runtime.py
           cd ..
 
       - name: Configure and build
