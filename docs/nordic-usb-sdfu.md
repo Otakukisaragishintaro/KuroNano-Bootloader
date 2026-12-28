@@ -1,6 +1,6 @@
 # Nordic USB Serial DFU compatibility plan
 
-Status: initial Nordic serial transport negotiation is patched into the shared HCI/SLIP receive path. Set PRN (0x02) and Get Serial MTU (0x07) are handled. Create/Write/Checksum/Execute/Select/Abort object operations and the flash backend are not yet implemented; the current build is not a usable DFU flasher.
+Status: protocol research and compatibility requirements are documented. The experimental Set-PRN/MTU-only dispatcher was removed from the build because it was not a complete DFU implementation and had not passed the firmware build. No Nordic Secure DFU object protocol is currently enabled.
 
 ## Scope
 
