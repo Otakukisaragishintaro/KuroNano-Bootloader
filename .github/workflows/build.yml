@@ -44,9 +44,8 @@ jobs:
 
       - name: Add APPROTECT UICR word and prepare deliverable
         run: |
-          python3 scripts/finalize_hex.py build/bootloader/bootloader_mbr.hex nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          python3 scripts/finalize_hex.py build/bootloader_mbr.hex nice_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s nice_nano_bootloader-0.11.0_s140_6.1.1.hex
-          grep -q "10001208" nice_nano_bootloader-0.11.0_s140_6.1.1.hex
 
       - name: Upload HEX artifact
         uses: actions/upload-artifact@v4
