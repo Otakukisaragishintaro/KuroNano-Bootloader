@@ -137,3 +137,24 @@ Nordic's archived `pc-nrf-dfu-js` source documents the serial object command seq
 - `src/DfuTransportUsbSerial.js`
 
 The firmware implementation should be independently written for this project. Review the Nordic source license before copying any source verbatim.
+
+## Additional backend findings (Adafruit 0.11.0 source audit)
+
+The 40 KiB application-data reservation is explicitly set by upstream `CMakeLists.txt` for nRF52840 as `10*4096`, with the comment "App reserved 40KB (8+32) to match circuitpython for 840". This project leaves that value, `BOOTLOADER_REGION_START`, the linker script, and all flash boundaries unchanged.
+
+The legacy Adafruit validation backend is more specific than a generic flash writer:
+
+- `dfu_start_pkt_handle()` accepts Application-only, SoftDevice-only, Bootloader-only, and SoftDevice + Bootloader. It rejects Application mixed with SoftDevice or Bootloader in one transaction, requires word-aligned component sizes, and enforces the existing application and bootloader limits.
+- `dfu_init_pkt_handle()` buffers the legacy Adafruit init structure. `dfu_init_pkt_complete()` passes it to `dfu_init_prevalidate()`.
+- In the current unsigned build, `dfu_init_prevalidate()` expects the Adafruit init-packet layout, checks Adafruit device type `0x0052`, checks device revision `52840` for SoftDevice/Bootloader updates, and verifies the installed SoftDevice FWID. A Nordic protobuf init command cannot be passed to it directly.
+- In the current unsigned build, `dfu_init_postvalidate()` verifies the legacy trailing CRC16. The signed build instead verifies SHA-256 plus ECDSA, but enabling that full signing path is not part of the requested USB-DFU compatibility work.
+- The Nordic init command includes its own declared image hash. The adapter must validate that hash independently; it must not manufacture a legacy CRC16 and mistake that for validation of the Nordic package hash.
+
+The HCI receive path audit also confirms the shared-buffer constraint: the SLIP layer invalidates its RX buffer when it delivers a completed frame. The legacy HCI transport then either consumes the frame or explicitly registers another RX buffer. A Nordic dispatcher must therefore own the completed frame synchronously, re-arm the existing SLIP RX path on every branch, and avoid handing a Nordic frame to the HCI RPC decoder. It must also preserve the HCI ACK/vendor-specific validation rules; opcode-only routing is unsafe.
+
+These findings narrow the implementation work to three independently testable pieces before firmware activation is enabled:
+1. A strict, bounded Nordic protobuf init-command parser and component-policy validator.
+2. A shared-SLIP dispatch/session layer with adversarial HCI/Nordic collision tests and explicit RX-buffer re-arming.
+3. An adapter that validates the Nordic image hash and then invokes the existing Adafruit update engine without changing flash layout or bypassing its activation/settings logic.
+
+Until all three pieces and the device-level transfer sequence are complete, the firmware must not be advertised as Nordic Programmer flash-compatible.
