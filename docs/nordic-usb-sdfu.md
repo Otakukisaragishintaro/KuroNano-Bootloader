@@ -1,6 +1,6 @@
 # Nordic USB Serial DFU compatibility plan
 
-Status: the experimental Set-PRN/MTU-only dispatcher and its obsolete test were removed. The host-side reference codec tests pass, but no Nordic Serial DFU command dispatcher or firmware object protocol is implemented. The latest cleanup CI run has passed the host tests and is still in the upstream checkout/build stage; no new firmware artifact has been produced.
+Status: the experimental Set-PRN/MTU-only dispatcher and its obsolete test were removed. The host-side reference codec tests remain, and a standalone bounded C protobuf INIT parser plus host test have now been added. The parser is not linked into the bootloader; no Nordic Serial DFU command dispatcher or firmware object protocol is implemented. CI run #47 is currently building the new parser test and unchanged bootloader; no new firmware artifact has been produced.
 
 ## Scope
 
