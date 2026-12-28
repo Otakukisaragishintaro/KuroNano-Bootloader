@@ -59,7 +59,7 @@ static void nordic_sdfu_response_send(uint8_t opcode,
 
     if ((payload_length != 0u) && (p_payload != NULL))
     {
-        memcpy(&m_nordic_sdfu_response[3], p_payload, payload_length);
+        uint32_t i;\n        for (i = 0u; i < payload_length; ++i)\n        {\n            m_nordic_sdfu_response[3u + i] = p_payload[i];\n        }
     }
 
     m_nordic_sdfu_response_length = 3u + payload_length;
