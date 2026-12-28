@@ -13,15 +13,15 @@
 - **启用 nRF52840 APPROTECT**：最终 HEX 配置 UICR.APPROTECT；UF2 安装路径也会在新 Bootloader 首次启动时设置保护。
 - **设备显示名称**：USB UF2 产品名称和 BLE 模型名称显示为 `kuro?nano`。
 
-## Nordic nRF Connect Programmer 兼容性
+## Nordic nRF Connect Programmer 适配状态
 
-USB DFU 使用上游 Nordic/Adafruit SDK 已有的 CDC Serial DFU 数据通道（HCI/SLIP 封包与 DFU 命令处理），不另起一套 Flash 写入实现。为便于 nRF Connect for Desktop → Programmer 识别设备，USB VID:PID 设置为 Nordic nRF52840 USB DFU 常用的 `1915:521F`。
+当前提交先加入 Nordic nRF52840 USB DFU 常用的 USB VID:PID（`1915:521F`）识别信息，作为设备枚举适配的第一步。
 
-- 进入 Bootloader 后，Programmer 应能识别设备的 USB CDC DFU 接口。
-- 在 Programmer 中选择设备，添加面向应用区的 HEX，再点击 Write。
-- 不启用固件签名校验；保留 Nordic DFU 协议自身的传输校验和写入流程。
-- 该入口与 UF2 / Adafruit Serial DFU 共用现有 Bootloader；不会把 USB CDC Serial DFU 误当作 UF2。
-- 本次修改只调整 USB 设备识别 VID/PID，DFU 协议处理仍由上游现有实现负责。必须以实际设备连接 nRF Connect Programmer 完成写入测试后，才能认定端到端兼容。
+**这还不代表已经兼容 nRF Connect Programmer 的 HEX 写入流程。** 当前上游代码虽然包含 USB CDC、SLIP 和旧版 Serial DFU，但 Programmer 使用的 Nordic USB SDFU 还要求匹配其 DFU 对象命令流程（Create / Write / Select / Checksum / Execute）及对应的初始化包处理。仅修改 VID/PID 不足以完成协议兼容。
+
+后续需要移植或适配 Nordic Open USB Bootloader 的非签名 DFU 命令处理，并复用现有 Flash 写入和应用有效性管理。目标是不启用数字签名验证，同时保留必要的 CRC / 数据完整性检查，以及现有 UF2 和 Adafruit Serial DFU 路径。
+
+在完成协议移植、CI 编译和实际 Programmer HEX 写入测试前，请勿把当前构建当作已支持 Nordic Programmer 的正式版本使用。
 
 ## 与原版的关系和更新说明
 
