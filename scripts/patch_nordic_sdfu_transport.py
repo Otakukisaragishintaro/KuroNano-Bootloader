@@ -189,7 +189,7 @@ def patch_source(source: str) -> str:
     if MARKER in source:
         raise ValueError("Nordic SDFU transport patch is already present")
 
-    anchor = "#define ACK_BUF_SIZE"
+    anchor = "static uint8_t                         m_rx_ack_buffer[ACK_BUF_SIZE];"
     pos = source.find(anchor)
     if pos < 0:
         raise ValueError("Could not locate ACK_BUF_SIZE")
