@@ -4,7 +4,9 @@ Status: protocol research and integration constraints documented; no Nordic SDFU
 
 ## Scope
 
-Target the USB CDC ACM serial transport used by nRF Connect for Desktop Programmer for nRF52840 devices (VID:PID 1915:521F). The first supported update type is **application-only**. SoftDevice, bootloader, and combined updates remain rejected.
+Target the USB CDC ACM serial transport used by nRF Connect for Desktop Programmer for nRF52840 devices (VID:PID 1915:521F). The implementation target includes Application, SoftDevice, Bootloader, and combined firmware packages. Digital signature verification is not required by this project, but image integrity, compatibility, component-size, and flash-range validation remain mandatory.
+
+The existing Adafruit single-bank engine natively supports Application-only, SoftDevice-only, Bootloader-only, and SoftDevice + Bootloader updates. It explicitly rejects Application combined with SoftDevice and/or Bootloader. The current startup recovery path swaps SoftDevice and Bootloader images but does not install a staged Application after that swap. Therefore, full multi-component package support must extend the activation/recovery state machine; simply removing the rejection check is unsafe. Keep this distinction explicit until the additional activation path and power-loss recovery are implemented and tested.
 
 Do not alter the fixed nRF52840 memory layout:
 - Bootloader executable FLASH: 0xF4000..0xFD800 (38 KiB)
@@ -61,18 +63,19 @@ The legacy serial transport must remain available. The implementation must also 
 
 The init command object is a protobuf-encoded Nordic DFU init command. The implementation must parse it with bounded, allocation-free code and reject:
 - malformed/truncated protobuf fields, invalid wire types, integer overflow, duplicate/conflicting required fields, and unsupported image types;
-- any update that is not application-only;
-- an image size that exceeds the currently available application region;
+- unsupported component combinations or component ordering that the activation/recovery state machine cannot safely complete;
+- any component whose image size exceeds its designated staging or destination region;
+- a combined image whose total staging size exceeds the available application region;
 - a hardware/version/SoftDevice requirement that does not match the target policy;
 - a firmware hash algorithm or digest length that is unsupported.
 
-Digital signature verification is intentionally out of scope per project requirements. Omitting signature verification does **not** mean omitting image integrity checks: the firmware data must still be checked against the init command's declared hash (SHA-256 where supported by the package) and the serial protocol's rolling CRC32/offset checks. Never trust the host-provided image size or hash without checking them.
+Digital signature verification is intentionally out of scope per project requirements. Omitting signature verification does **not** mean omitting image integrity checks: each transferred component must be checked against its declared hash (SHA-256 where supported by the package) and the serial protocol's rolling CRC32/offset checks. Never trust host-provided sizes, component boundaries, or hashes without validating them.
 
 ## Existing application update engine
 
 The current Adafruit single-bank engine in `dfu_single_bank.c` writes application data directly into the application region and performs its own state checks, final CRC16 validation, and bootloader-settings activation flow. Its init-packet parser expects the Adafruit legacy init-packet structure and CRC16 extension; a Nordic protobuf init command cannot be passed to it unchanged.
 
-The integration must not bypass final image validation or duplicate bootloader-settings logic. Before connecting Nordic Object Execute to activation, determine whether a safe adapter can translate the already-validated Nordic metadata into the existing engine's state machine. If not, add a narrow activation adapter that uses the established bootloader update API and settings semantics, rather than writing settings pages directly. Interrupted-update behavior and recovery after reset must be explicitly tested.
+The integration must not bypass final image validation or duplicate bootloader-settings logic. Before connecting Nordic Object Execute to activation, determine whether a safe adapter can translate the already-validated Nordic metadata into the existing engine's state machine. Reuse the native SoftDevice + Bootloader path where possible. For Application + SoftDevice and/or Bootloader packages, extend the activation sequence so the staged Application is installed only after the SoftDevice/Bootloader relocation steps no longer overlap or destroy its source data. Use the established bootloader update API and settings semantics rather than writing settings pages directly. Interrupted-update behavior and recovery after reset must be explicitly tested at every transition.
 
 ## Implementation constraints
 
@@ -90,11 +93,11 @@ The integration must not bypass final image validation or duplicate bootloader-s
 Before enabling firmware integration:
 1. Host-side tests for SLIP escaping, frame boundaries, overflow, malformed escape sequences, and command response framing.
 2. Object-state tests for Create/Select/Write/Checksum/Execute/Abort, PRN behavior, CRC32, offsets, and chunk boundaries.
-3. Bounded protobuf parser tests for valid app-only packages and malformed/unsupported packages.
+3. Bounded protobuf parser tests for valid Application, SoftDevice, Bootloader, and combined package metadata, plus malformed/unsupported packages.
 4. Flash adapter tests proving that rejected metadata never triggers erase/write and all accepted writes remain in the application region.
 5. CI build plus strict 38 KiB size guard with a reported remaining budget.
 
-Do not advertise full Programmer compatibility until hardware tests cover connect, MTU, PRN, init object, interrupted/resumed transfer, checksum failure, data object, execute, and successful application boot.
+Do not advertise full Programmer compatibility until hardware tests cover connect, MTU, PRN, init object for each component combination, interrupted/resumed transfer, checksum/hash failure, data object, execute, power loss during each activation stage, and successful boot of the resulting firmware.
 
 ## Reference implementation used for protocol interoperability study
 
