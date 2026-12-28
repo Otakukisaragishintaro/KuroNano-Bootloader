@@ -1,6 +1,6 @@
 # Nordic USB Serial DFU compatibility plan
 
-Status: protocol research and integration constraints documented; no Nordic SDFU object-protocol implementation is enabled yet.
+Status: initial Nordic serial transport negotiation is patched into the shared HCI/SLIP receive path. Set PRN (0x02) and Get Serial MTU (0x07) are handled. Create/Write/Checksum/Execute/Select/Abort object operations and the flash backend are not yet implemented; the current build is not a usable DFU flasher.
 
 ## Scope
 
@@ -36,17 +36,17 @@ SLIP bytes:
 
 A response packet begins with 0x60, followed by the request opcode, result code, and response payload. Successful result code is 0x01. Error responses must be returned for malformed, unsupported, out-of-state, or out-of-range requests.
 
-Implemented command subset required by the Programmer:
-- 0x01 Create Object: object type (1 = command/init, 2 = data) and uint32 little-endian size.
-- 0x02 Set PRN: uint16 little-endian receipt-notification interval.
-- 0x03 Checksum: return uint32 little-endian received offset and CRC32.
-- 0x04 Execute: finalize the current object/chunk.
-- 0x06 Select Object: object type; response is max object size, current offset, current CRC32 (three uint32 little-endian values).
-- 0x07 Get Serial MTU: response is uint16 little-endian MTU.
-- 0x08 Write: followed by raw object data bytes.
-- 0x0C Abort: abort the in-progress update and return to a safe DFU state.
+Protocol commands and current firmware implementation status:
+- 0x01 Create Object: object type (1 = command/init, 2 = data) and uint32 little-endian size. Firmware: not yet implemented; returns explicit unsupported response.
+- 0x02 Set PRN: uint16 little-endian receipt-notification interval. Firmware: implemented for initial negotiation; packet notifications are not yet implemented.
+- 0x03 Checksum: return uint32 little-endian received offset and CRC32. Firmware: not yet implemented.
+- 0x04 Execute: finalize the current object/chunk. Firmware: not yet implemented.
+- 0x06 Select Object: object type; response is max object size, current offset, current CRC32 (three uint32 little-endian values). Firmware: not yet implemented.
+- 0x07 Get Serial MTU: response is uint16 little-endian MTU. Firmware: implemented with a conservative 64-byte full-speed USB wire MTU.
+- 0x08 Write: followed by raw object data bytes. Firmware: not yet implemented.
+- 0x0C Abort: abort the in-progress update and return to a safe DFU state. Firmware: not yet implemented.
 
-The Programmer sends a Set PRN request and reads its acknowledgement, then requests MTU. It transfers the init command object before the firmware data object. Data is split into chunks bounded by the selected object's maximum size. The host checks offsets and CRC32, and sends Execute between chunks.
+The Programmer sends a Set PRN request and reads its acknowledgement, then requests MTU. The current firmware responds to these two negotiation commands only. It explicitly rejects all object operations; do not use this build to flash firmware yet. The remaining object store, CRC32/offset tracking, protobuf init command parser, and flash activation adapter are the next implementation stage.
 
 ## Existing USB receive path and required dispatch point
 
