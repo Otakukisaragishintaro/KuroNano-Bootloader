@@ -53,4 +53,4 @@ assert old in s, "Expected data-region dispatch block was not found"
 s = s.replace(old, new, 1)
 
 p.write_text(s, encoding="utf-8")
-print("Patched GhostFAT: CURRENT.UF2 hidden; UF2 data region remains mapped.")
+print("Patched GhostFAT: CURRENT.UF2 hidden; UF2 data-sector reads return zero; writes remain enabled.")
