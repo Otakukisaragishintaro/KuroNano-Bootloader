@@ -1,31 +1,31 @@
 # kuro?nano Bootloader
 
-**kuro?nano** 是面向 **nice!nano v2（nRF52840）** 的 Bootloader 定制版本。它以 Adafruit nRF52 Bootloader 0.11.0 为基础，使用 S140 6.1.1，保留原版 nice!nano v2 的板级配置、UF2 更新兼容性和正常使用功能，并额外加入 USB 读回限制与 APPROTECT 调试接口保护。
+**kuro?nano** 是面向 **nice!nano v2（nRF52840）** 的 Bootloader 定制版本。它以 Adafruit nRF52 Bootloader 0.11.0 为基础，使用 S140 6.1.1，保留原版 nice!nano v2 的 USB 身份、板级配置、UF2 更新兼容性和正常使用功能，并额外加入 USB 读回限制与 APPROTECT 调试接口保护。
 
 > 本项目不是重新设计一套与 nice!nano 不兼容的 Bootloader。目标是在尽量保持原版使用体验和更新路径的前提下增加防护。
 
 ## 主要特性
 
-- **保留原版 nice!nano v2 兼容性**：继续使用原版 nice!nano 的 UF2 Board ID 和 Bootloader 更新识别信息，避免因产品显示名称变化而破坏原版更新匹配。
+- **保留原版 nice!nano v2 兼容性**：USB VID/PID、USB 接口描述符、UF2 Board ID 和更新识别信息均沿用上游 nice!nano v2 配置。
 - **可通过原版 nice!nano UF2 更新流程安装**：固件使用 Adafruit Bootloader 专用 UF2 Family ID（`0xD663823C`），目标仍为 nice!nano v2。
 - **不再导出设备自身固件**：隐藏虚拟 U 盘根目录中的 `CURRENT.UF2`，不再将设备 Flash 内容生成并提供为可读取的 UF2 文件。
 - **默认启用 USB UF2 数据区读回限制**：USB 大容量存储读取 UF2 固件数据区时返回零；UF2 写入处理路径仍保留，以便正常更新。
 - **启用 nRF52840 APPROTECT**：最终 HEX 配置 UICR.APPROTECT；UF2 安装路径也会在新 Bootloader 首次启动时设置保护。
-- **设备显示名称**：USB UF2 产品名称和 BLE 模型名称显示为 `kuro?nano`。
+- **设备显示名称**：USB UF2 产品名称和 BLE 模型名称显示为 `kuro?nano`。USB VID/PID 不因 Programmer 适配而修改。
 
 ## Nordic nRF Connect Programmer 适配状态
 
-当前提交先加入 Nordic nRF52840 USB DFU 常用的 USB VID:PID（`1915:521F`）识别信息，作为设备枚举适配的第一步。
+当前固件尚未实现 Nordic Open Bootloader 的 USB Serial DFU 对象协议，因此不能宣称已经支持 nRF Connect Programmer 刷写。
 
-**这还不代表已经兼容 nRF Connect Programmer 的 HEX 写入流程。** 当前上游代码虽然包含 USB CDC、SLIP 和旧版 Serial DFU，但 Programmer 使用的 Nordic USB SDFU 还要求匹配其 DFU 对象命令流程（Create / Write / Select / Checksum / Execute）及对应的初始化包处理。仅修改 VID/PID 不足以完成协议兼容。
+正确的适配目标是让 Programmer 能通过现有 USB CDC ACM / COM 端口与设备进行 Nordic Serial DFU 通信，并实现 Nordic DFU 命令、init packet 解析、对象传输、校验和激活流程。设备名称或 VID/PID 的修改不能代替协议实现。本项目应保留上游 nice!nano USB 身份，只在现有 TinyUSB CDC 接收路径中适配协议，不能增加第二套 USB CDC 驱动。
 
-后续按 Nordic Open Bootloader 的 USB CDC ACM SDFU 协议适配。Nordic 官方 Open Bootloader 的安全策略允许 Application 更新使用未签名包；当 Bootloader 不依赖 SoftDevice 时，也允许 SoftDevice 更新使用未签名包，但 Bootloader 自身更新仍要求签名。组合 ZIP 通常由 Programmer 按 manifest 拆成多个连续 DFU 事务（先 SoftDevice + Bootloader，再 Application），而不是要求 Bootloader 一次接收混合镜像。我们将复用现有 Flash 写入和应用有效性管理，并保留镜像完整性、兼容性、CRC / offset 检查，以及现有 UF2 和 Adafruit Serial DFU 路径。
+Programmer 的设备列表、串口选择和实际 DFU 握手是不同阶段。设备能被枚举或显示为 COM 端口，并不代表 DFU 协议已经可用；需要通过实际串口交互确认它发送的命令和设备响应。
 
-在完成协议移植、CI 编译和实际 Programmer HEX 写入测试前，请勿把当前构建当作已支持 Nordic Programmer 的正式版本使用。
+后续按 Nordic 官方 Open Bootloader 的 USB CDC ACM SDFU 行为适配。完成协议移植、CI 编译和实际 Programmer HEX 写入测试前，请勿把当前构建当作已支持 Nordic Programmer 的正式版本使用。
 
 ## 与原版的关系和更新说明
 
-kuro?nano 保留原版 nice!nano 的 UF2 Board ID（`nRF52840-nicenano`）及更新目标配置。设备显示名称改为 `kuro?nano`，不会因此改变板卡身份。
+kuro?nano 保留原版 nice!nano 的 USB VID/PID、UF2 Board ID（`nRF52840-nicenano`）及更新目标配置。仅将产品显示名称改为 `kuro?nano`，不会因此改变 USB 板卡身份。
 
 因此，设计目标是可以从原版 nice!nano 的 UF2 Bootloader 更新流程切换到 kuro?nano，同时继续使用面向 nice!nano v2 的固件更新方式。首次切换仍应使用兼容的原版 UF2 更新入口，并确保文件确实针对 nice!nano v2 / nRF52840。
 
@@ -33,8 +33,8 @@ kuro?nano 保留原版 nice!nano 的 UF2 Board ID（`nRF52840-nicenano`）及更
 
 GitHub Actions 构建产物包含：
 
-- `kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2)：用于 UF2 Bootloader 更新流程。
-- `kuro_nano_bootloader-0.11.0_s140_6.1.1.hex)：用于 SWD / 外部编程器完整刷写。
+- `kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2`：用于 UF2 Bootloader 更新流程。
+- `kuro_nano_bootloader-0.11.0_s140_6.1.1.hex`：用于 SWD / 外部编程器完整刷写。
 
 HEX 与 UF2 来自同一次构建，但用途不同。不要把面向 Bootloader 自更新的 UF2 当作普通应用固件 UF2 使用。
 
