@@ -17,9 +17,11 @@
 
 当前固件尚未实现 Nordic Open Bootloader 的 USB Serial DFU 对象协议，因此不能宣称已经支持 nRF Connect Programmer 刷写。
 
-正确的适配目标是让 Programmer 能通过现有 USB CDC ACM / COM 端口与设备进行 Nordic Serial DFU 通信，并实现 Nordic DFU 命令、init packet 解析、对象传输、校验和激活流程。设备名称或 VID/PID 的修改不能代替协议实现。本项目应保留上游 nice!nano USB 身份，只在现有 TinyUSB CDC 接收路径中适配协议，不能增加第二套 USB CDC 驱动。
+Programmer 的设备发现与设备类型识别是两个阶段。当前公开版 Programmer 源码会从 `serialPorts` 读取串口设备的 USB VID/PID，并仅将 Nordic VID `0x1915` 配合受支持的 Serial DFU PID（包括 `0x521F`）识别为 nRF52 USB Serial DFU。原版 nice!nano 的 `0x239A:0x00B3` 可以作为普通 USB/COM 设备被枚举，但不在这组 Serial DFU 识别白名单中。这与“设备能出现在列表中，却显示 No operation possible”相符。
 
-Programmer 的设备列表、串口选择和实际 DFU 握手是不同阶段。设备能被枚举或显示为 COM 端口，并不代表 DFU 协议已经可用；需要通过实际串口交互确认它发送的命令和设备响应。
+因此，若目标是兼容未修改的官方 Programmer，USB VID/PID 可能需要采用其识别规则；若坚持保留原版 VID/PID，则需要修改 Programmer 的识别逻辑或使用其他连接方式。无论选择哪种设备识别方式，都不能替代 Nordic DFU 协议实现。设备产品显示名称仍应为 `kuro?nano`，与 VID/PID 是彼此独立的字段。
+
+真正的刷写还要求现有 TinyUSB CDC ACM / COM 端口承载 Nordic Serial DFU 的 SLIP 命令、init packet 解析、对象传输、校验和激活流程；不能增加第二套 USB CDC 驱动。
 
 后续按 Nordic 官方 Open Bootloader 的 USB CDC ACM SDFU 行为适配。完成协议移植、CI 编译和实际 Programmer HEX 写入测试前，请勿把当前构建当作已支持 Nordic Programmer 的正式版本使用。
 
