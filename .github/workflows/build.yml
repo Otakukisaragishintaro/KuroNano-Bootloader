@@ -41,6 +41,10 @@ jobs:
         run: |
           cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT
           cmake --build build --parallel 2
+      - name: Audit bootloader FLASH size
+        run: |
+          arm-none-eabi-size -A build/bootloader.elf
+          python3 scripts/check_bootloader_size.py build/bootloader.elf
       - name: Finalize protected HEX and create bootloader-update UF2
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
