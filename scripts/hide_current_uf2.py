@@ -26,11 +26,28 @@ old = """        if (sectionIdx < NUM_FILES - 1) {
             memcpy(data, info[sectionIdx].content, strlen(info[sectionIdx].content));
         } else { // generate the UF2 file data on-the-fly
             sectionIdx -= NUM_FILES - 1;
+            uint32_t addr = USER_FLASH_START + (sectionIdx * UF2_FIRMWARE_BYTES_PER_SECTOR);
+            if (addr < CFG_UF2_FLASH_SIZE) {
+                UF2_Block *bl = (void *)data;
+                bl->magicStart0 = UF2_MAGIC_START0;
+                bl->magicStart1 = UF2_MAGIC_START1;
+                bl->magicEnd = UF2_MAGIC_END;
+                bl->blockNo = sectionIdx;
+                bl->numBlocks = UF2_SECTORS;
+                bl->targetAddr = addr;
+                bl->payloadSize = UF2_FIRMWARE_BYTES_PER_SECTOR;
+                bl->flags = UF2_FLAG_FAMILYID;
+                bl->familyID = CFG_UF2_BOARD_APP_ID;
+                memcpy(bl->data, (void *)addr, bl->payloadSize);
+            }
+        }
 """
 new = """        if (sectionIdx < NUM_FILES) {
             memcpy(data, info[sectionIdx].content, strlen(info[sectionIdx].content));
-        } else { // generate the UF2 file data on-the-fly
-            sectionIdx -= NUM_FILES;
+        }
+        // The UF2 data area is intentionally write-only. read_block() zeroed
+        // the sector above, so USB mass-storage reads cannot export application
+        // flash contents. Incoming UF2 writes are still handled by write_block().
 """
 assert old in s, "Expected data-region dispatch block was not found"
 s = s.replace(old, new, 1)
