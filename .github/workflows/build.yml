@@ -1,0 +1,57 @@
+name: Build nice!nano v2 bootloader
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/build.yml"
+      - "scripts/**"
+      - "README.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout customization
+        uses: actions/checkout@v4
+
+      - name: Install ARM toolchain and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi cmake ninja-build python3 python3-pip
+          python3 -m pip install --user intelhex
+
+      - name: Checkout Adafruit bootloader 0.11.0
+        run: |
+          git clone --branch 0.11.0 --depth 1 --recurse-submodules https://github.com/adafruit/Adafruit_nRF52_Bootloader.git upstream
+          git -C upstream submodule update --init --recursive
+
+      - name: Apply customization
+        run: |
+          cp scripts/hide_current_uf2.py upstream/scripts_hide_current_uf2.py
+          cd upstream
+          python3 scripts_hide_current_uf2.py
+          cd ..
+
+      - name: Configure and build
+        run: |
+          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel
+          cmake --build build --parallel 2
+
+      - name: Add APPROTECT UICR word and prepare deliverable
+        run: |
+          python3 scripts/finalize_hex.py build/bootloader/bootloader_mbr.hex nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          test -s nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          grep -q "10001208" nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+
+      - name: Upload HEX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nice_nano_bootloader-0.11.0_s140_6.1.1
+          path: nice_nano_bootloader-0.11.0_s140_6.1.1.hex
+          if-no-files-found: error
+          retention-days: 90
