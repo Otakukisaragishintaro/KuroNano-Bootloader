@@ -9,6 +9,6 @@ if len(sys.argv) != 3:
 image = IntelHex(sys.argv[1])
 # Nordic nRF52840 UICR.APPROTECT: PALL=0x00 enables protection.
 # Only this four-byte word is changed; REGOUT0 and all other UICR fields remain intact.
-image.puts(0x10001208, bytes((0x00, 0x00, 0x00, 0x00)))
+image.puts(0x10001208, bytes((0x00, 0xFF, 0xFF, 0xFF)))
 image.write_hex_file(sys.argv[2], byte_count=16)
-print(f"Wrote {sys.argv[2]} with UICR.APPROTECT=0x00000000")
+print(f"Wrote {sys.argv[2]} with UICR.APPROTECT=0xFFFFFF00")
