@@ -14,7 +14,7 @@ SLIP_ESC_END = 0xDC
 SLIP_ESC_ESC = 0xDD
 
 REQUEST_LENGTHS = {
-    0x01: 5,  # Create object: opcode, type, uint32 size
+    0x01: 6,  # Create object: opcode, type, uint32 size
     0x02: 3,  # Set PRN: opcode, uint16 interval
     0x03: 1,  # Checksum
     0x04: 1,  # Execute
