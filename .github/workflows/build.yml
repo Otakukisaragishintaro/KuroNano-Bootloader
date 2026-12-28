@@ -40,7 +40,6 @@ jobs:
           python3 scripts_enable_approtect_runtime.py
           cp ../scripts/patch_board_identity.py ./scripts_patch_board_identity.py
           python3 scripts_patch_board_identity.py
-          cd ..
           cp ../scripts/patch_nordic_sdfu_transport.py ./scripts_patch_nordic_sdfu_transport.py
           python3 scripts_patch_nordic_sdfu_transport.py
           cd ..
