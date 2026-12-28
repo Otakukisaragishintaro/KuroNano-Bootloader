@@ -116,7 +116,7 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
     }
     /* fw_version, hw_version, type and hash are mandatory for this target.
        sd_req is mandatory to avoid silently accepting an unconstrained SD. */
-    if ((seen & 0x8Fu) != 0x8Fu || o->sd_req_count == 0) return false;
+    if ((seen & 0x8Bu) != 0x8Bu || o->sd_req_count == 0) return false;
     switch (o->type) {
     case KURO_FW_APPLICATION: return o->app_size > 0 && o->sd_size == 0 && o->bl_size == 0;
     case KURO_FW_SOFTDEVICE: return o->sd_size > 0 && o->bl_size == 0 && o->app_size == 0;
