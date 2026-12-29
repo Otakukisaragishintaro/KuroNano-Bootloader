@@ -32,19 +32,20 @@ class CombinedUF2Tests(unittest.TestCase):
             uicr = bytearray(256)
             struct.pack_into("<II", uicr, 0x14, BOOTLOADER_START, BOOTLOADER_END)
             bl.write_bytes(
-                make_block(BOOTLOADER_START, BOOT_FAMILY_ID, 0, 2) +
-                make_block(UICR_BOOT_START, BOOT_FAMILY_ID, 1, 2, uicr)
+                make_block(0x00000000, BOOT_FAMILY_ID, 0, 3) +
+                make_block(BOOTLOADER_START, BOOT_FAMILY_ID, 1, 3) +
+                make_block(UICR_BOOT_START, BOOT_FAMILY_ID, 2, 3, uicr)
             )
-            self.assertEqual(build_combined(app, bl, out), 3)
+            self.assertEqual(build_combined(app, bl, out), 4)
             raw = out.read_bytes()
-            self.assertEqual(len(raw), 3 * 512)
+            self.assertEqual(len(raw), 4 * 512)
             self.assertEqual([struct.unpack_from("<I", raw, i * 512 + 20)[0]
-                              for i in range(3)], [0, 1, 2])
+                              for i in range(4)], [0, 1, 2, 3])
             self.assertEqual([struct.unpack_from("<I", raw, i * 512 + 24)[0]
-                              for i in range(3)], [3, 3, 3])
+                              for i in range(4)], [4, 4, 4, 4])
             self.assertEqual([struct.unpack_from("<I", raw, i * 512 + 28)[0]
-                              for i in range(3)],
-                             [APP_BOARD_ID, BOOT_FAMILY_ID, BOOT_FAMILY_ID])
+                              for i in range(4)],
+                             [APP_BOARD_ID, BOOT_FAMILY_ID, BOOT_FAMILY_ID, BOOT_FAMILY_ID])
 
     def test_rejects_app_overlap_with_bootloader_staging(self):
         with tempfile.TemporaryDirectory() as td:
