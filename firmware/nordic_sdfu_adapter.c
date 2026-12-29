@@ -305,8 +305,10 @@ void kuro_nordic_sdfu_tx_done(void)
 
 void kuro_nordic_sdfu_close(void)
 {
-    /* Do not call the backend abort hook on a transport close: USB mode
-     * transitions must not trigger an unsolicited MCU reset. */
+    /* An interrupted flash transaction must not leave the single-bank DFU
+     * backend stuck in RX_DATA_PKT. Reboot through its normal recovery path. */
+    if (m_update_started)
+        dfu_reset();
     memset(&m_session, 0, sizeof(m_session));
     m_session_active = 0;
     m_tx_pending = 0;
