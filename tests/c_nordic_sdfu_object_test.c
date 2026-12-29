@@ -23,6 +23,7 @@ typedef struct {
     uint32_t object_start;
     unsigned creates, writes, executes, aborts;
     uint8_t execute_result;
+    uint8_t create_result;
 } mock_t;
 
 static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
@@ -41,10 +42,16 @@ static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
 static bool mock_create(void *ctx, uint8_t type, uint32_t size)
 {
     mock_t *m = ctx; (void)type;
+    if (m->create_result != 0u) return false;
     /* A new Create discards any data written since the last Execute. */
     m->offset = m->committed_offset;
     m->size = size; m->object_start = m->committed_offset;
     ++m->creates; return true;
+}
+static uint8_t mock_create_failure_result(void *ctx)
+{
+    mock_t *m = ctx;
+    return m->create_result;
 }
 static bool mock_write(void *ctx, uint8_t type, uint32_t offset,
                        const uint8_t *data, size_t length)
@@ -98,7 +105,8 @@ int main(void)
 {
     mock_t mock = {0};
     kuro_sdfu_backend_t backend = {
-        .select = mock_select, .create = mock_create, .write = mock_write,
+        .select = mock_select, .create = mock_create,
+        .create_failure_result = mock_create_failure_result, .write = mock_write,
         .execute = mock_execute, .abort = mock_abort,
         .get_hardware_version = mock_hardware_version,
         .get_firmware_version = mock_firmware_version, .context = &mock,
@@ -371,6 +379,17 @@ int main(void)
         assert(send(&s, create_command, sizeof(create_command), r) == 3);
         assert(s.offset == 0 && mock.offset == 0);
         assert(s.crc_state == 0xFFFFFFFFu);
+    }
+
+    /* Backend Create failures must retain their precise Nordic result code. */
+    {
+        memset(&mock, 0, sizeof(mock));
+        kuro_sdfu_object_session_init(&s, &backend);
+        assert(send(&s, select_data, sizeof(select_data), r) == 15);
+        mock.create_result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        assert(send(&s, create_data, sizeof(create_data), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED);
+        assert(mock.creates == 0);
     }
 
     return 0;
