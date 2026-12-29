@@ -15,6 +15,66 @@ static const uint8_t valid_application[] = {
     0x52,0x04, 0x08,0x01, 0x12,0x00
 };
 
+static size_t put_varint(uint8_t *out, size_t at, uint32_t value)
+{
+    do {
+        uint8_t byte = (uint8_t)(value & 0x7Fu);
+        value >>= 7;
+        if (value) byte |= 0x80u;
+        out[at++] = byte;
+    } while (value);
+    return at;
+}
+
+static size_t put_var_field(uint8_t *out, size_t at, uint32_t field,
+                            uint32_t value)
+{
+    at = put_varint(out, at, (field << 3) | 0u);
+    return put_varint(out, at, value);
+}
+
+static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
+                              const uint8_t *data, size_t length)
+{
+    at = put_varint(out, at, (field << 3) | 2u);
+    at = put_varint(out, at, (uint32_t)length);
+    if (length) memcpy(out + at, data, length);
+    return at + length;
+}
+
+/* Build a valid Nordic Packet without sd_req. OpenDFU must still accept
+ * Application, SoftDevice, Bootloader and combined SD+BL independently. */
+static size_t build_component_packet(uint8_t *out, uint8_t type)
+{
+    uint8_t init[128], command[160], hash[40], validation[8];
+    size_t h = 0, v = 0, n = 0, c = 0, o = 0;
+    uint32_t sd_size = (type == 1u || type == 3u) ? 4u : 0u;
+    uint32_t bl_size = (type == 2u || type == 3u) ? 4u : 0u;
+    uint32_t app_size = (type == 0u) ? 4u : 0u;
+
+    h = put_var_field(hash, h, 1u, 3u); /* SHA-256 */
+    memset(hash + h, 0, 32u);
+    h = put_bytes_field(hash, h, 2u, hash + h, 32u);
+
+    v = put_var_field(validation, v, 1u, 1u); /* generated CRC */
+    v = put_bytes_field(validation, v, 2u, NULL, 0u);
+
+    n = put_var_field(init, n, 1u, 1u);  /* fw_version */
+    n = put_var_field(init, n, 2u, 52u); /* nRF52840 target */
+    n = put_var_field(init, n, 4u, type);
+    if (sd_size) n = put_var_field(init, n, 5u, sd_size);
+    if (bl_size) n = put_var_field(init, n, 6u, bl_size);
+    if (app_size) n = put_var_field(init, n, 7u, app_size);
+    n = put_bytes_field(init, n, 8u, hash, h);
+    n = put_bytes_field(init, n, 10u, validation, v);
+    if (type == 3u) n = put_bytes_field(init, n, 10u, validation, v);
+
+    c = put_var_field(command, c, 1u, 1u); /* INIT command */
+    c = put_bytes_field(command, c, 2u, init, n);
+    o = put_bytes_field(out, o, 1u, command, c); /* Packet.command */
+    return o;
+}
+
 int main(void)
 {
     kuro_nordic_init_t out;
@@ -35,6 +95,17 @@ int main(void)
     mutated[14] = 0x7F; /* Replace one requested SoftDevice FWID. */
     assert(kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
     assert(out.sd_req_count == 2 && out.sd_req[1] == 127);
+
+    /* OpenDFU accepts every supported component type without sd_req. */
+    for (uint8_t type = KURO_FW_APPLICATION;
+         type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(packet, type);
+        assert(kuro_nordic_init_parse(packet, packet_length, &out));
+        assert(out.type == (kuro_nordic_fw_type_t)type);
+        assert(out.sd_req_count == 0);
+        assert(out.boot_validation_count == (type == KURO_FW_SOFTDEVICE_BOOTLOADER ? 2 : 1));
+    }
 
     /* Every strict prefix is truncated and must be rejected. */
     for (size_t n = 0; n < sizeof(valid_application); ++n) {
