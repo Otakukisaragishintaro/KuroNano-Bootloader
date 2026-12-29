@@ -58,7 +58,22 @@ void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
     s->offset = 0;
     s->crc_state = 0xFFFFFFFFu;
     s->write_count = 0;
+    s->prn_pending = false;
     s->prn = 0;
+}
+
+size_t kuro_sdfu_object_take_prn_response(kuro_sdfu_object_session_t *s,
+                                          uint8_t *out, size_t cap)
+{
+    uint8_t payload[8];
+    size_t length;
+    if (s == NULL || out == NULL || !s->prn_pending) return 0;
+    kuro_sdfu_write_u32_le(payload, s->offset);
+    kuro_sdfu_write_u32_le(payload + 4, crc32_value(s->crc_state));
+    length = reply(KURO_SDFU_OP_CHECKSUM, KURO_SDFU_RESULT_SUCCESS,
+                   payload, sizeof(payload), out, cap);
+    if (length != 0) s->prn_pending = false;
+    return length;
 }
 
 size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
@@ -141,6 +156,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->object_end = s->offset + size;
             /* Preserve selected offset and CRC for resumable transfers. */
             s->write_count = 0;
+            s->prn_pending = false;
         }
         break;
     }
@@ -156,6 +172,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->crc_state = crc32_update(s->crc_state, req.payload, req.payload_length);
         s->offset += (uint32_t)req.payload_length;
         ++s->write_count;
+        if (s->prn != 0 && s->write_count >= s->prn) s->prn_pending = true;
         /* Write has no immediate response in the Nordic serial protocol. */
         return 0;
     case KURO_SDFU_OP_CHECKSUM:
@@ -189,6 +206,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->offset = 0;
         s->crc_state = 0xFFFFFFFFu;
         s->write_count = 0;
+        s->prn_pending = false;
         break;
     default:
         result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
