@@ -33,8 +33,8 @@ replace_once(
 )
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_transport_serial.c",
-    '''#include "dfu_transport_serial.h"''',
-    '''#include "dfu_transport_serial.h"
+    '''#include "boards.h"''',
+    '''#include "boards.h"
 #include "nordic_sdfu_adapter.h"'''
 )
 replace_once(
