@@ -50,7 +50,7 @@ The adapter uses the upstream HCI SLIP transmitter. TinyUSB CDC can accept only 
 
 ## Firmware information responses
 
-Hardware information is read from nRF52840 FICR: part, variant, flash size, RAM size and code-page size. Firmware information reports the current application entry when the legacy bootloader settings identify a valid application bank; the legacy settings do not retain the application's semantic version, so that field is reported as zero. If there is no reportable application at the requested index, the response uses image type `0xFF` as specified by Nordic.
+Hardware information is read from nRF52840 FICR: part, variant, flash size, RAM size and code-page size. Firmware image index 0 always reports the Bootloader and uses the build-time `MK_BOOTLOADER_VERSION`; index 1 reports the SoftDevice when present; the Application is index 2 when a SoftDevice is present and index 1 otherwise. The legacy settings do not retain the Application semantic version, so that field is reported as zero. If there is no reportable Application at the requested index, the response uses image type `0xFF` as specified by Nordic.
 
 ## Package and flash validation
 
