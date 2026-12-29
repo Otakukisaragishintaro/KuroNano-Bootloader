@@ -133,13 +133,28 @@ replace_once(
     {
         struct tc_sha256_state_struct state = {0};
         uint8_t digest[TC_SHA256_DIGEST_SIZE];
+        uint8_t hash_matches = 1u;
+        uint32_t i;
         uint32_t result = NRF_ERROR_INVALID_DATA;
         if ((p_image != NULL) && (image_len == m_nordic_expected_image_length) &&
             (tc_sha256_init(&state) == TC_CRYPTO_SUCCESS) &&
             (tc_sha256_update(&state, p_image, image_len) == TC_CRYPTO_SUCCESS) &&
-            (tc_sha256_final(digest, &state) == TC_CRYPTO_SUCCESS) &&
-            (memcmp(digest, m_nordic_expected_hash, sizeof(digest)) == 0))
-            result = NRF_SUCCESS;
+            (tc_sha256_final(digest, &state) == TC_CRYPTO_SUCCESS))
+        {
+            /* pc-nrfconnect-programmer serializes SHA-256 bytes in reverse
+             * order (Buffer.from(digest.digest().reverse())). TinyCrypt emits
+             * the conventional big-endian digest, so compare reversed bytes. */
+            for (i = 0; i < sizeof(digest); ++i)
+            {
+                if (digest[i] != m_nordic_expected_hash[sizeof(digest) - 1u - i])
+                {
+                    hash_matches = 0u;
+                    break;
+                }
+            }
+            if (hash_matches)
+                result = NRF_SUCCESS;
+        }
         dfu_init_nordic_reset();
         return result;
     }
