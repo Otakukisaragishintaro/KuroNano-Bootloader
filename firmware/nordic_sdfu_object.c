@@ -172,7 +172,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
     case KURO_SDFU_OP_WRITE:
         if (!s->created || req.payload_length == 0 ||
             s->offset > s->object_end || req.payload_length > s->object_end - s->offset ||
-            (s->offset & 3u) != 0 ||
+            (s->object_type == KURO_SDFU_OBJECT_DATA &&
+             (((s->offset & 3u) != 0) || ((req.payload_length & 3u) != 0))) ||
             s->backend.write == NULL ||
             !s->backend.write(s->backend.context, s->object_type, s->offset,
                               req.payload, req.payload_length)) {
