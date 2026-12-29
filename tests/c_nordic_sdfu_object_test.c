@@ -99,6 +99,14 @@ int main(void)
     assert(r[0] == 0x60 && r[1] == 0x0A && r[2] == 0x01 && r[3] == 1 && r[22] == 20);
     assert(send(&s, firmware_version, sizeof(firmware_version), r) == 16);
     assert(r[0] == 0x60 && r[1] == 0x0B && r[2] == 0x01 && r[3] == 1);
+    {
+        const uint8_t malformed_info[] = {0x0A, 0x00};
+        const uint8_t unsupported[] = {0x05};
+        assert(send(&s, malformed_info, sizeof(malformed_info), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_INVALID_PARAMETER);
+        assert(send(&s, unsupported, sizeof(unsupported), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_OP_CODE_NOT_SUPPORTED);
+    }
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
