@@ -46,15 +46,14 @@ static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
  * Application, SoftDevice, Bootloader and combined SD+BL independently. */
 static size_t build_component_packet(uint8_t *out, uint8_t type)
 {
-    uint8_t init[128], command[160], hash[40], validation[8];
+    uint8_t init[128], command[160], hash[40], digest[32] = {0}, validation[8];
     size_t h = 0, v = 0, n = 0, c = 0, o = 0;
     uint32_t sd_size = (type == 1u || type == 3u) ? 4u : 0u;
     uint32_t bl_size = (type == 2u || type == 3u) ? 4u : 0u;
     uint32_t app_size = (type == 0u) ? 4u : 0u;
 
     h = put_var_field(hash, h, 1u, 3u); /* SHA-256 */
-    memset(hash + h, 0, 32u);
-    h = put_bytes_field(hash, h, 2u, hash + h, 32u);
+    h = put_bytes_field(hash, h, 2u, digest, sizeof(digest));
 
     v = put_var_field(validation, v, 1u, 1u); /* generated CRC */
     v = put_bytes_field(validation, v, 2u, NULL, 0u);
