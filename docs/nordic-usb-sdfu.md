@@ -36,7 +36,7 @@ SLIP bytes:
 
 A response packet begins with 0x60, followed by the request opcode, result code, and response payload. Successful result code is 0x01. Error responses must be returned for malformed, unsupported, out-of-state, or out-of-range requests.
 
-Protocol commands required for compatibility (none are currently implemented in firmware):
+Protocol commands required for compatibility (the standalone host-tested object state machine now models most command semantics, but is not yet linked into the bootloader):
 - 0x00 Protocol Version: optional in later Nordic SDK revisions; respond with the supported protocol version if the host requests it.
 - 0x01 Create Object: object type (1 = command/init, 2 = data) and uint32 little-endian size.
 - 0x02 Set PRN: uint16 little-endian receipt-notification interval; requires notifications at the configured packet interval.
@@ -48,7 +48,7 @@ Protocol commands required for compatibility (none are currently implemented in 
 - 0x09 Ping: optional in later Nordic SDK revisions; echo the request identifier.
 - 0x0C Abort: abort the in-progress update and return to a safe DFU state.
 
-The host-side codec tests validate framing and packet grammar only. A first bounded C protobuf parser now exists under `firmware/nordic_init_parser.c`, with a standalone host test under `tests/c_nordic_init_parser_test.c`; it parses unsigned and signed Packet envelopes, INIT metadata, packed/unpacked `sd_req`, and SHA-256 hash metadata, and rejects malformed or inconsistent component declarations. It deliberately does not authenticate signatures, calculate the image SHA-256, enforce the board-specific version/flash policy, or access flash. It is not yet linked into the bootloader or connected to the USB receive path. There is still no Nordic command dispatcher or firmware response path, and no Create/Write/Checksum/Execute/Select/Abort implementation. Do not use the current firmware to flash through Nordic Programmer.
+The host-side codec tests validate framing and packet grammar only. A first bounded C protobuf parser now exists under `firmware/nordic_init_parser.c`, with a standalone host test under `tests/c_nordic_init_parser_test.c`; it parses unsigned and signed Packet envelopes, INIT metadata, packed/unpacked `sd_req`, and SHA-256 hash metadata, and rejects malformed or inconsistent component declarations. It deliberately does not authenticate signatures, calculate the image SHA-256, enforce the board-specific version/flash policy, or access flash. It is not yet linked into the bootloader or connected to the USB receive path. The standalone `firmware/nordic_sdfu_object.[ch]` layer now models Create/Write/Checksum/Execute/Select/Abort, protocol version, Ping, MTU, PRN interval configuration, and periodic Checksum notifications. It validates object transitions, alignment, bounds, cumulative offsets, and CRC32. It is tested on the host in CI but is not yet linked into the bootloader; no USB dispatcher or actual flash backend is connected. Do not use the current firmware to flash through Nordic Programmer.
 
 ## Existing USB receive path and required dispatch point
 
@@ -200,3 +200,10 @@ Added `firmware/nordic_sdfu_object.[ch]`. This layer consumes already-decoded No
 Flash persistence remains behind explicit synchronous backend callbacks (`select/create/write/execute/abort`). The module does not allocate a firmware-sized RAM buffer and does not itself modify flash. The callback contract requires failed writes not to leave partially committed data. CI compiles this module with strict warnings and exercises object creation, chunked writes, checksum, execute, MTU, and invalid transitions.
 
 This is still not a usable Programmer firmware: the callbacks are not yet connected to Adafruit's asynchronous DFU engine; Nordic init-packet parsing and SHA-256 verification are not yet wired into command-object execution; PRN notifications, the shared SLIP RX dispatcher, and the HCI/Nordic TX arbiter remain outstanding. No bootloader compatibility or flashable artifact claim should be made at this stage.
+
+
+### Object state machine update
+
+The standalone object layer now includes PRN notifications: after the configured number of Write packets, the transport can request an unsolicited Checksum response. The PRN packet counter resets only after the notification is successfully built, so repeated intervals are supported. State transitions reject Select while an object is active, require a complete object before Execute, and preserve the active object if Abort cannot be completed by the backend. CI tests exercise repeated PRN intervals and invalid transitions.
+
+A prior CI attempt caught a stack overwrite in the Select response payload (the response carries three 32-bit values). The response payload buffer was expanded to the full 12 bytes; subsequent runs are checking this correction and the new PRN behavior. The bootloader build still does not compile/link this module, pending the transport/backend integration design.
