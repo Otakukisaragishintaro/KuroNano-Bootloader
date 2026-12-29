@@ -170,7 +170,7 @@ static bool backend_write(void *context, uint8_t type, uint32_t offset,
     return true;
 }
 
-static bool start_from_command(void)
+static uint8_t start_from_command(void)
 {
     kuro_nordic_init_t init;
     dfu_start_packet_t start;
@@ -180,13 +180,13 @@ static bool start_from_command(void)
     uint32_t result;
 
     if (!kuro_nordic_init_parse(m_command, m_command_received, &init))
-        return false;
+        return KURO_SDFU_RESULT_INVALID_PARAMETER;
 
     total_wide = (uint64_t)init.sd_size + (uint64_t)init.bl_size +
                  (uint64_t)init.app_size;
     if ((total_wide == 0) || (total_wide > UINT32_MAX) ||
         (init.bl_size > SDFU_BOOTLOADER_LIMIT))
-        return false;
+        return KURO_SDFU_RESULT_INVALID_PARAMETER;
     total = (uint32_t)total_wide;
 
     memset(&start, 0, sizeof(start));
@@ -202,12 +202,13 @@ static bool start_from_command(void)
         case KURO_FW_SOFTDEVICE_BOOTLOADER:
             start.dfu_update_mode = DFU_UPDATE_SD | DFU_UPDATE_BL;
             break;
-        default: return false;
+        default: return KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
     }
 
     result = dfu_init_nordic_prevalidate(init.hw_version, init.sd_req,
                                          init.sd_req_count, total, init.hash);
-    if (result != NRF_SUCCESS) return false;
+    if (result != NRF_SUCCESS)
+        return KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
 
     memset(&packet, 0, sizeof(packet));
     packet.packet_type = START_PACKET;
@@ -216,7 +217,7 @@ static bool start_from_command(void)
     if (result != NRF_SUCCESS)
     {
         dfu_init_nordic_reset();
-        return false;
+        return KURO_SDFU_RESULT_OPERATION_FAILED;
     }
 
     /* Nordic INIT was fully parsed and prevalidated above. Reuse the
@@ -226,38 +227,37 @@ static bool start_from_command(void)
     if (result != NRF_SUCCESS)
     {
         dfu_reset();
-        return false;
+        return KURO_SDFU_RESULT_OPERATION_FAILED;
     }
 
     m_total_image_size = total;
     m_data_offset = 0;
     m_data_crc_state = 0xFFFFFFFFu;
     m_update_started = 1;
-    return true;
+    return KURO_SDFU_RESULT_SUCCESS;
 }
 
-static bool backend_execute(void *context, uint8_t type, uint32_t size)
+static uint8_t backend_execute(void *context, uint8_t type, uint32_t size)
 {
     (void)context;
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
         if ((size != m_command_size) || (m_command_received != m_command_size))
-            return false;
+            return KURO_SDFU_RESULT_INVALID_PARAMETER;
         return start_from_command();
     }
 
     if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started)
-        return false;
+        return KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
 
     if (m_data_offset == m_total_image_size)
     {
         if (dfu_image_validate() != NRF_SUCCESS)
         {
-            /* A failed SHA-256 check leaves the legacy DFU state machine in
-             * VALIDATE; force its normal recovery path instead of wedging it. */
-            /* Return the protocol error before resetting the device. */
+            /* Preserve the response long enough for the host to receive it;
+             * reset after CDC TX completion. */
             m_reset_pending = 1;
-            return false;
+            return KURO_SDFU_RESULT_OPERATION_FAILED;
         }
 
         /* Do not activate here. The Adafruit activation path marks the
@@ -265,7 +265,7 @@ static bool backend_execute(void *context, uint8_t type, uint32_t size)
          * the Nordic Execute success response has physically left USB CDC. */
         m_activation_pending = 1;
     }
-    return true;
+    return KURO_SDFU_RESULT_SUCCESS;
 }
 
 static bool backend_hardware_version(void *context, uint8_t payload[20])
