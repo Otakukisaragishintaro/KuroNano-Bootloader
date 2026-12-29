@@ -75,7 +75,7 @@ static bool parse_hash(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
     return have_type && have_hash && o->hash_type == 3;
 }
 
-static bool parse_boot_validation(const uint8_t *p, size_t n, uint8_t *type)
+static bool parse_boot_validation(const uint8_t *p, size_t n, uint8_t *type, uint8_t crc32[KURO_NORDIC_CRC32_SIZE])
 {
     reader_t r = {p, n, 0};
     bool have_type = false, have_bytes = false;
@@ -89,8 +89,8 @@ static bool parse_boot_validation(const uint8_t *p, size_t n, uint8_t *type)
             have_type = true;
         } else if (f == 2) {
             if (w != 2 || have_bytes || !read_bytes(&r, &b, &len)) return false;
-            /* CRC/SHA generated validations carry no signature bytes. */
-            if (len != 0) return false;
+            if (len != KURO_NORDIC_CRC32_SIZE) return false;
+            memcpy(crc32, b, KURO_NORDIC_CRC32_SIZE);
             have_bytes = true;
         } else if (!skip_field(&r, w)) return false;
     }
@@ -131,7 +131,8 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
             if (w != 2 || o->boot_validation_count >= KURO_NORDIC_MAX_BOOT_VALIDATION ||
                 !read_bytes(&r, &b, &len) ||
                 !parse_boot_validation(b, len,
-                    &o->boot_validation_type[o->boot_validation_count])) return false;
+                    &o->boot_validation_type[o->boot_validation_count],
+                    o->boot_validation_crc32[o->boot_validation_count])) return false;
             ++o->boot_validation_count;
         } else if (f == 1 || f == 2 || f == 4 || (f >= 5 && f <= 7) || f == 9) {
             uint16_t bit = (uint16_t)(1u << (f - 1));
