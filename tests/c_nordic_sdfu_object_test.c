@@ -64,14 +64,19 @@ int main(void)
     const uint8_t checksum[] = {0x03};
     const uint8_t execute[] = {0x04};
     const uint8_t mtu[] = {0x07};
+    const uint8_t set_prn[] = {0x02, 2, 0};
 
     kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
     assert(mock.creates == 1);
     assert(send(&s, write_a, sizeof(write_a), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, write_b, sizeof(write_b), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 8);
     assert(mock.writes == 2);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
     assert(kuro_sdfu_read_u32_le(r + 3) == 8);
