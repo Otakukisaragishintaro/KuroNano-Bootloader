@@ -6,7 +6,7 @@
 int main(void)
 {
     kuro_sdfu_request_t r;
-    uint8_t response[16];
+    uint8_t response[24];
     const uint8_t set_prn[] = {0x02, 0x10, 0x00};
     const uint8_t create[] = {0x01, 0x02, 0x00, 0x10, 0x00, 0x00};
     const uint8_t select[] = {0x06, 0x01};
@@ -15,13 +15,21 @@ int main(void)
     const uint8_t write_empty[] = {0x08};
     const uint8_t ping[] = {0x09, 0x7A};
     const uint8_t protocol_version[] = {0x00};
+    const uint8_t get_hardware_version[] = {0x0A};
+    const uint8_t get_firmware_version[] = {0x0B, 0};
 
     assert(kuro_sdfu_is_session_start(protocol_version, sizeof(protocol_version)));
     assert(kuro_sdfu_is_session_start(set_prn, sizeof(set_prn)));
+    assert(kuro_sdfu_is_session_start(get_hardware_version, sizeof(get_hardware_version)));
+    assert(kuro_sdfu_is_session_start(get_firmware_version, sizeof(get_firmware_version)));
     assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x00, 0x01}, 2));
     assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x01, 0x00, 0x00}, 3));
 
     assert(kuro_sdfu_request_parse(protocol_version, sizeof(protocol_version), &r));
+    assert(kuro_sdfu_request_parse(get_hardware_version, sizeof(get_hardware_version), &r));
+    assert(r.opcode == KURO_SDFU_OP_GET_HARDWARE_VERSION);
+    assert(kuro_sdfu_request_parse(get_firmware_version, sizeof(get_firmware_version), &r));
+    assert(r.opcode == KURO_SDFU_OP_GET_FIRMWARE_VERSION && r.payload[0] == 0);
     assert(r.opcode == KURO_SDFU_OP_PROTOCOL_VERSION && r.payload_length == 0);
     assert(kuro_sdfu_request_parse(set_prn, sizeof(set_prn), &r));
     assert(r.opcode == KURO_SDFU_OP_SET_PRN && r.payload_length == 2);
