@@ -9,6 +9,8 @@ on:
       - "README.md"
       - "docs/**"
       - "CHANGELOG.md"
+      - "VERSION"
+      - "RELEASE_NOTES.md"
       - "scripts/patch_minimal_identity.py"
       - "scripts/remove_current_uf2_export.py"
       - "scripts/disable_bootloader_board_id_check.py"
@@ -16,7 +18,7 @@ on:
       - "scripts/finalize_hex.py"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -118,3 +120,15 @@ jobs:
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish KuroNano 0.11.0 GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: KuroNano 0.11.0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.11.0 \
+            --target "${GITHUB_SHA}" \
+            --title "KuroNano Bootloader 0.11.0" \
+            --notes-file RELEASE_NOTES.md \
+            kuro_nano_bootloader-0.11.0_s140_6.1.1.hex \
+            kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
