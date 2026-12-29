@@ -48,6 +48,7 @@ static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
  * Application, SoftDevice, Bootloader and combined SD+BL independently. */
 static size_t build_component_packet(uint8_t *out, uint8_t type,
                                       uint32_t hw_version,
+                                      bool include_fw_version,
                                       bool include_boot_validation)
 {
     uint8_t init[128], command[160], hash[40], digest[32] = {0}, validation[8];
@@ -62,7 +63,8 @@ static size_t build_component_packet(uint8_t *out, uint8_t type,
     v = put_var_field(validation, v, 1u, 1u); /* generated CRC */
     v = put_bytes_field(validation, v, 2u, NULL, 0u);
 
-    n = put_var_field(init, n, 1u, 1u);  /* fw_version */
+    if (include_fw_version)
+        n = put_var_field(init, n, 1u, 1u);  /* fw_version (optional for APP/SD) */
     n = put_var_field(init, n, 2u, hw_version); /* target or Nordic wildcard */
     n = put_var_field(init, n, 4u, type);
     if (sd_size) n = put_var_field(init, n, 5u, sd_size);
@@ -105,7 +107,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, true);
+        size_t packet_length = build_component_packet(packet, type, 52u, true, true);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.sd_req_count == 0);
@@ -113,16 +115,34 @@ int main(void)
     }
 
     /*
-     * Nordic SDK Open Bootloader's legacy dfu-cc.proto has no BootValidation
-     * field. The same four firmware component layouts must parse without it.
+     * BootValidation is optional in Nordic SDK 15.3. The same four firmware
+     * component layouts must parse without explicit entries; post-validation
+     * supplies the default CRC checks.
      */
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, false);
+        size_t packet_length = build_component_packet(packet, type, 52u, true, false);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.boot_validation_count == 0);
+    }
+
+    /* Nordic SDK permits missing fw_version for Application and
+       SoftDevice when downgrade prevention is disabled. BL updates retain
+       the official requirement for an explicit version. */
+    for (uint8_t type = KURO_FW_APPLICATION;
+         type <= KURO_FW_SOFTDEVICE; ++type) {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(packet, type, 52u, false, false);
+        assert(kuro_nordic_init_parse(packet, packet_length, &out));
+        assert(out.fw_version == 0u);
+    }
+    {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(packet, KURO_FW_BOOTLOADER,
+                                                       52u, false, false);
+        assert(!kuro_nordic_init_parse(packet, packet_length, &out));
     }
 
     /* pc-nrfutil defaults hw_version to 0xFFFFFFFF, meaning any hardware.
@@ -130,7 +150,7 @@ int main(void)
     {
         uint8_t packet[256];
         size_t packet_length = build_component_packet(packet, KURO_FW_APPLICATION,
-                                                       0xFFFFFFFFu, true);
+                                                       0xFFFFFFFFu, true, true);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.hw_version == 0xFFFFFFFFu);
     }
@@ -170,7 +190,12 @@ int main(void)
     assert(!kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
 
     memcpy(mutated, valid_application, sizeof(mutated));
-    mutated[65] = 0; /* no boot validation */
+    mutated[65] = 0; /* NO_VALIDATION is a valid Nordic enum value. */
+    assert(kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
+    assert(out.boot_validation_type[0] == 0);
+
+    memcpy(mutated, valid_application, sizeof(mutated));
+    mutated[65] = 2; /* SHA256 boot validation is not implemented here. */
     assert(!kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
 
     /* Deterministic malformed-input smoke test. */
