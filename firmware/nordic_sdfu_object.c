@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#define RESPONSE_MAX_PAYLOAD 12u
+#define RESPONSE_MAX_PAYLOAD 20u
 #define CRC32_POLY 0xEDB88320u
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t length)
@@ -94,6 +94,20 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
     case KURO_SDFU_OP_PROTOCOL_VERSION:
         payload[0] = 1u;
         payload_len = 1;
+        break;
+    case KURO_SDFU_OP_GET_HARDWARE_VERSION:
+        if (s->backend.get_hardware_version == NULL ||
+            !s->backend.get_hardware_version(s->backend.context, payload))
+            result = KURO_SDFU_RESULT_OPERATION_FAILED;
+        else
+            payload_len = 20;
+        break;
+    case KURO_SDFU_OP_GET_FIRMWARE_VERSION:
+        if (s->backend.get_firmware_version == NULL ||
+            !s->backend.get_firmware_version(s->backend.context, req.payload[0], payload))
+            result = KURO_SDFU_RESULT_OPERATION_FAILED;
+        else
+            payload_len = 13;
         break;
     case KURO_SDFU_OP_SET_PRN:
         s->prn = kuro_sdfu_read_u16_le(req.payload);
