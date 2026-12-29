@@ -91,7 +91,10 @@ jobs:
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
-          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
+          # Full HEX retains APPROTECT. The UF2 updater only accepts the bootloader UICR block;
+          # the new bootloader programs APPROTECT itself on first boot.
+          python3 scripts/prepare_uf2_hex.py kuro_nano_bootloader-0.11.0_s140_6.1.1.hex kuro_nano_bootloader-0.11.0_s140_6.1.1_uf2_source.hex
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1_uf2_source.hex
           python3 scripts/patch_uf2_board_id.py kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           python3 - <<'PY'
@@ -109,10 +112,14 @@ jobs:
               for b in blocks:
                   addr = struct.unpack_from("<I", b, 12)[0]
                   size = struct.unpack_from("<I", b, 16)[0]
+                  if 0x10000000 <= addr < 0x10010000:
+                      assert addr == 0x10001000, f"{path}: unsupported UICR block 0x{addr:08X}"
                   if 0xFD800 <= addr < 0xFE000:
                       found |= struct.pack("<I", expected_id) in b[32:32+size]
               assert found, f"{path}: expected board ID 0x{expected_id:08X} not found"
-              print(f"Validated {path}: {len(blocks)} blocks, board ID 0x{expected_id:08X}")
+              assert any(struct.unpack_from("<I", b, 12)[0] == 0x10001000 for b in blocks), f"{path}: required bootloader UICR block missing"
+              assert not any(struct.unpack_from("<I", b, 12)[0] == 0x10001200 for b in blocks), f"{path}: unsupported APPROTECT UICR page included"
+              print(f"Validated {path}: {len(blocks)} blocks, board ID 0x{expected_id:08X}; APPROTECT is delegated to first-boot routine")
 
           inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2", 0x239A00B3)
           inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2", 0x1915521F)
