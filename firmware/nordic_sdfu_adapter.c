@@ -10,6 +10,8 @@
 #include "hci_transport.h"
 #include "tusb.h"
 #include "nrf_error.h"
+#include "nrf.h"
+#include "bootloader_settings.h"
 
 #define SDFU_COMMAND_CAPACITY 512u
 #define SDFU_DATA_OBJECT_SIZE 4096u
@@ -26,7 +28,7 @@ static uint32_t m_total_image_size;
 static uint32_t m_data_offset;
 static uint32_t m_data_crc_state = 0xFFFFFFFFu;
 static uint32_t m_write_buffer[SDFU_WRITE_CAPACITY / 4u] __attribute__((aligned(4)));
-static uint8_t m_tx_buffer[16];
+static uint8_t m_tx_buffer[24];
 static uint8_t m_tx_length;
 static uint8_t m_tx_pending;
 static uint8_t m_tx_inflight;
@@ -268,6 +270,39 @@ static bool backend_execute(void *context, uint8_t type, uint32_t size)
     return true;
 }
 
+static bool backend_hardware_version(void *context, uint8_t payload[20])
+{
+    (void)context;
+    if (payload == NULL) return false;
+    kuro_sdfu_write_u32_le(payload, NRF_FICR->INFO.PART);
+    kuro_sdfu_write_u32_le(payload + 4, NRF_FICR->INFO.VARIANT);
+    kuro_sdfu_write_u32_le(payload + 8, NRF_FICR->INFO.FLASH * 1024u);
+    kuro_sdfu_write_u32_le(payload + 12, NRF_FICR->INFO.RAM * 1024u);
+    kuro_sdfu_write_u32_le(payload + 16, NRF_FICR->CODEPAGESIZE);
+    return true;
+}
+
+static bool backend_firmware_version(void *context, uint8_t index, uint8_t payload[13])
+{
+    const bootloader_settings_t *settings = NULL;
+    (void)context;
+    if (payload == NULL) return false;
+    memset(payload, 0, 13);
+    payload[0] = 0xFFu; /* No reportable firmware entry at this index. */
+    if (index != 0u) return true;
+
+    bootloader_util_settings_get(&settings);
+    if ((settings != NULL) && (settings->bank_0 == BANK_VALID_APP) &&
+        (settings->bank_0_size != 0u))
+    {
+        payload[0] = 1u; /* Application */
+        kuro_sdfu_write_u32_le(payload + 1, 0u); /* Legacy settings do not store app version. */
+        kuro_sdfu_write_u32_le(payload + 5, DFU_BANK_0_REGION_START);
+        kuro_sdfu_write_u32_le(payload + 9, settings->bank_0_size);
+    }
+    return true;
+}
+
 static bool backend_abort(void *context, uint8_t type)
 {
     (void)context;
@@ -296,6 +331,8 @@ static void session_init(void)
         .write = backend_write,
         .execute = backend_execute,
         .abort = backend_abort,
+        .get_hardware_version = backend_hardware_version,
+        .get_firmware_version = backend_firmware_version,
         .context = NULL,
         .max_data_object_size = SDFU_DATA_OBJECT_SIZE,
         .serial_mtu = SDFU_SERIAL_MTU
@@ -306,7 +343,7 @@ static void session_init(void)
 
 bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 {
-    uint8_t response[16];
+    uint8_t response[24];
     size_t response_length;
 
     if (!m_session_active)
