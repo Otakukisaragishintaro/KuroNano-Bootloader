@@ -81,11 +81,6 @@ static uint32_t crc32_value_for_state(uint32_t state)
     return state ^ 0xFFFFFFFFu;
 }
 
-static uint32_t crc32_value(void)
-{
-    return crc32_value_for_state(m_data_crc_state);
-}
-
 static void tx_try(void)
 {
     uint32_t result;
