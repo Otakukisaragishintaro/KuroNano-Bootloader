@@ -141,6 +141,10 @@ static bool backend_create(void *context, uint8_t type, uint32_t size)
     if (size > remaining) return false;
     page_size = NRF_FICR->CODEPAGESIZE;
     if ((page_size == 0u) ||
+        /* OpenDFU's last-committed offset is page aligned. Refuse to let
+         * flash_nrf5x_erase() round an unexpected offset down and erase
+         * bytes belonging to a previously committed DATA object. */
+        ((m_data_offset % page_size) != 0u) ||
         (((size % page_size) != 0u) && (size != remaining)))
         return false;
     return true;
@@ -199,6 +203,7 @@ static uint8_t start_from_command(void)
     total_wide = (uint64_t)init.sd_size + (uint64_t)init.bl_size +
                  (uint64_t)init.app_size;
     if ((total_wide == 0) || (total_wide > UINT32_MAX) ||
+        (total_wide > DFU_IMAGE_MAX_SIZE_FULL) ||
         (init.bl_size > SDFU_BOOTLOADER_LIMIT))
         return KURO_SDFU_RESULT_INVALID_PARAMETER;
     total = (uint32_t)total_wide;
@@ -536,8 +541,17 @@ void kuro_nordic_sdfu_close(void)
      * backend stuck in RX_DATA_PKT. Reboot through its normal recovery path. */
     if (m_update_started)
         dfu_reset();
+
+    /* A closed USB session must not leak object offsets, CRC state, or
+     * update flags into the next CDC connection. */
     memset(&m_session, 0, sizeof(m_session));
     m_session_active = 0;
+    m_command_size = 0;
+    m_command_received = 0;
+    m_total_image_size = 0;
+    m_data_offset = 0;
+    m_data_crc_state = 0xFFFFFFFFu;
+    m_update_started = 0;
     m_tx_pending = 0;
     m_tx_inflight = 0;
     m_tx_length = 0;
