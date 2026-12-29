@@ -29,6 +29,7 @@ static uint32_t m_write_buffer[SDFU_WRITE_CAPACITY / 4u] __attribute__((aligned(
 static uint8_t m_tx_buffer[16];
 static uint8_t m_tx_length;
 static uint8_t m_tx_pending;
+static uint8_t m_tx_inflight;
 static uint8_t m_update_started;
 static uint8_t m_activation_pending;
 static uint8_t m_reset_pending;
@@ -55,12 +56,28 @@ static uint32_t crc32_value(void)
 
 static void tx_try(void)
 {
-    if (m_tx_pending && (hci_transport_raw_tx(m_tx_buffer, m_tx_length) == NRF_SUCCESS))
-        m_tx_pending = 0;
+    uint32_t result;
+
+    /* hci_slip_write() may complete synchronously when TinyUSB's CDC FIFO has
+     * room. Clear pending before handing the buffer to HCI/SLIP, otherwise
+     * the TX_DONE callback re-enters tx_try() while the same packet still
+     * appears pending and recursively transmits it. */
+    if (!m_tx_pending || m_tx_inflight)
+        return;
+
+    m_tx_pending = 0;
+    m_tx_inflight = 1;
+    result = hci_transport_raw_tx(m_tx_buffer, m_tx_length);
+    if (result != NRF_SUCCESS)
+    {
+        m_tx_inflight = 0;
+        m_tx_pending = 1;
+    }
 }
 
 static void tx_done(void)
 {
+    m_tx_inflight = 0;
     tx_try();
 }
 
@@ -398,6 +415,7 @@ void kuro_nordic_sdfu_close(void)
     memset(&m_session, 0, sizeof(m_session));
     m_session_active = 0;
     m_tx_pending = 0;
+    m_tx_inflight = 0;
     m_tx_length = 0;
     m_activation_pending = 0;
     m_reset_pending = 0;
