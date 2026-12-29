@@ -242,6 +242,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
     case KURO_SDFU_OP_CREATE_OBJECT: {
         uint8_t type = req.payload[0];
         uint32_t size = kuro_sdfu_read_u32_le(req.payload + 1);
+        uint32_t effective_size = size;
         /* Nordic resets the receipt-notification interval for every
          * Create Object request, including the first write of a new data
          * object. This is transport state, not a continuous image counter. */
@@ -255,10 +256,33 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
                    size == 0 || size > limit ||
                    size > UINT32_MAX - s->committed_offset) {
             result = KURO_SDFU_RESULT_INVALID_PARAMETER;
-        } else if (s->backend.create == NULL ||
-                   !s->backend.create(s->backend.context, type, size)) {
-            result = KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
         } else {
+            /* OpenDFU's retry path can issue Create with the remaining byte
+             * count after a mid-object resume, then retransmit from the
+             * beginning of the object. Restore the complete selected window. */
+            if (s->created && s->object_end > s->committed_offset)
+            {
+                uint32_t active_size = s->object_end - s->committed_offset;
+                if (size > active_size)
+                {
+                    result = KURO_SDFU_RESULT_INVALID_PARAMETER;
+                    break;
+                }
+                effective_size = active_size;
+            }
+            if (effective_size > limit ||
+                effective_size > UINT32_MAX - s->committed_offset)
+            {
+                result = KURO_SDFU_RESULT_INVALID_PARAMETER;
+                break;
+            }
+            if (s->backend.create == NULL ||
+                !s->backend.create(s->backend.context, type, effective_size))
+            {
+                result = KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
+                break;
+            }
+
             /* Nordic Create Object discards any unexecuted bytes from the
              * current object. Resume from the last successful Execute, not
              * from the tail of a failed/partial Write sequence. */
@@ -267,8 +291,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->execute_completed = false;
             s->resume_pending = false;
             s->created = true;
-            s->object_size = size;
-            s->object_end = s->committed_offset + size;
+            s->object_size = effective_size;
+            s->object_end = s->committed_offset + effective_size;
             /* PRN interval was reset above to match Nordic's serial transport. */
         }
         break;
