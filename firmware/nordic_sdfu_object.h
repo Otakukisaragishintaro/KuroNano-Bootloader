@@ -39,8 +39,12 @@ typedef struct {
     uint8_t object_type;
     uint32_t object_size;
     uint32_t object_end;
+    /* Current in-flight object position and the last Execute-committed
+     * position. A retry Create must roll back to the committed boundary. */
     uint32_t offset;
     uint32_t crc_state;
+    uint32_t committed_offset;
+    uint32_t committed_crc_state;
     uint16_t prn;
     uint32_t write_count;
     bool prn_pending;
