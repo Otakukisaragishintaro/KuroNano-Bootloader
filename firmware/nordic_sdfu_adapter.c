@@ -30,6 +30,7 @@ static uint8_t m_tx_length;
 static uint8_t m_tx_pending;
 static uint8_t m_update_started;
 static uint8_t m_activation_pending;
+static uint8_t m_reset_pending;
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t length)
 {
@@ -234,8 +235,8 @@ static bool backend_execute(void *context, uint8_t type, uint32_t size)
         {
             /* A failed SHA-256 check leaves the legacy DFU state machine in
              * VALIDATE; force its normal recovery path instead of wedging it. */
-            dfu_reset();
-            m_update_started = 0;
+            /* Return the protocol error before resetting the device. */
+            m_reset_pending = 1;
             return false;
         }
 
@@ -256,6 +257,7 @@ static bool backend_abort(void *context, uint8_t type)
     if (m_update_started) dfu_reset();
     m_update_started = 0;
     m_activation_pending = 0;
+    m_reset_pending = 0;
     m_command_size = 0;
     m_command_received = 0;
     m_total_image_size = 0;
@@ -316,6 +318,13 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 void kuro_nordic_sdfu_tx_done(void)
 {
     /* This callback is invoked only for completion of our raw Nordic SLIP TX. */
+    if (m_reset_pending)
+    {
+        m_reset_pending = 0;
+        m_update_started = 0;
+        dfu_reset();
+        return;
+    }
     if (m_activation_pending)
     {
         m_activation_pending = 0;
@@ -349,4 +358,5 @@ void kuro_nordic_sdfu_close(void)
     m_tx_pending = 0;
     m_tx_length = 0;
     m_activation_pending = 0;
+    m_reset_pending = 0;
 }
