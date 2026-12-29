@@ -3,6 +3,18 @@
 #include <assert.h>
 #include <string.h>
 
+static uint32_t mock_crc32(const uint8_t *data, uint32_t length)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (uint32_t i = 0; i < length; ++i)
+    {
+        crc ^= data[i];
+        for (uint32_t bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
 typedef struct {
     uint8_t bytes[64];
     uint32_t size;
@@ -19,7 +31,7 @@ static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
     (void)type;
     info->max_size = 64;
     info->offset = m->committed_offset;
-    info->crc32 = 0;
+    info->crc32 = mock_crc32(m->bytes, m->committed_offset);
     info->remaining_size = (uint32_t)sizeof(m->bytes) - m->committed_offset;
     return true;
 }
@@ -184,11 +196,15 @@ int main(void)
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 7) == 28);
+    assert(s.crc_state == (mock_crc32(mock.bytes, 28) ^ 0xFFFFFFFFu));
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
     assert(send(&s, write_a, sizeof(write_a), r) == 0);
     assert(s.created && s.object_size == 36 && s.offset == 32);
     assert(mock.offset == 32 && mock.creates == 4);
+    assert(send(&s, checksum, sizeof(checksum), r) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 32);
+    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 32));
 
     assert(send(&s, mtu, sizeof(mtu), r) == 5);
     assert(kuro_sdfu_read_u16_le(r + 3) == 128);
