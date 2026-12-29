@@ -119,6 +119,8 @@ int main(void)
     const uint8_t write_f[] = {0x08, 21, 22, 23, 24};
     const uint8_t write_g[] = {0x08, 25, 26, 27, 28};
     const uint8_t write_h[] = {0x08, 29, 30, 31, 32};
+    const uint8_t write_i[] = {0x08, 33, 34, 35, 36};
+    const uint8_t create_data_retry_partial[] = {0x01, 2, 12, 0, 0, 0};
 
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, protocol_version, sizeof(protocol_version), r) == 4);
@@ -232,6 +234,31 @@ int main(void)
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 3);
 
+    /* OpenDFU's transport-level retry after a mid-object resume creates the
+       remaining-byte count, but retransmits from the object boundary. The
+       target must restore the entire selected window, not truncate the object. */
+    assert(send(&s, create_data, sizeof(create_data), r) == 3);
+    assert(send(&s, write_e, sizeof(write_e), r) == 0);
+    kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
+    assert(kuro_sdfu_read_u32_le(r + 7) == 52);
+    assert(s.created && s.object_size == 16 && s.object_end == 64);
+    assert(send(&s, create_data_retry_partial,
+                sizeof(create_data_retry_partial), r) == 3);
+    assert(s.created && s.object_size == 16 && s.offset == 48);
+    assert(mock.size == 16 && mock.offset == 48);
+    assert(send(&s, write_e, sizeof(write_e), r) == 0);
+    assert(send(&s, write_i, sizeof(write_i), r) == 0);
+    assert(send(&s, write_b, sizeof(write_b), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 60);
+    assert(send(&s, write_c, sizeof(write_c), r) == 0);
+    assert(send(&s, checksum, sizeof(checksum), r) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 64);
+    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 64));
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(mock.executes == 4);
+
     assert(send(&s, mtu, sizeof(mtu), r) == 5);
     assert(kuro_sdfu_read_u16_le(r + 3) == 128);
 
@@ -268,6 +295,28 @@ int main(void)
         assert(send(&s, execute, sizeof(execute), r) == 3);
         assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
         assert(mock.executes == 1);
+    }
+
+    /* Command objects also resume from their live byte offset and CRC. */
+    {
+        const uint8_t select_command[] = {0x06, 1};
+        const uint8_t create_command[] = {0x01, 1, 3, 0, 0, 0};
+        const uint8_t write_command_first[] = {0x08, 0xAA};
+        const uint8_t write_command_rest[] = {0x08, 0xBB, 0xCC};
+        memset(&mock, 0, sizeof(mock));
+        kuro_sdfu_object_session_init(&s, &backend);
+        assert(send(&s, select_command, sizeof(select_command), r) == 15);
+        assert(send(&s, create_command, sizeof(create_command), r) == 3);
+        assert(send(&s, write_command_first, sizeof(write_command_first), r) == 0);
+        kuro_sdfu_object_session_init(&s, &backend);
+        assert(send(&s, select_command, sizeof(select_command), r) == 15);
+        assert(kuro_sdfu_read_u32_le(r + 7) == 1);
+        assert(kuro_sdfu_read_u32_le(r + 11) == mock_crc32(mock.bytes, 1));
+        assert(s.created && s.object_size == 3 && s.offset == 1);
+        assert(send(&s, write_command_rest, sizeof(write_command_rest), r) == 0);
+        assert(send(&s, execute, sizeof(execute), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+        assert(mock.committed_offset == 3);
     }
 
     /* Set PRN is only a transport setting. Reinitializing its object-session
