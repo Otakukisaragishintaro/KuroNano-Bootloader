@@ -48,7 +48,7 @@ void kuro_sdfu_object_session_init(kuro_sdfu_object_session_t *s,
 void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
 {
     if (s == NULL) return;
-    if (s->created && s->backend.abort != NULL)
+    if ((s->created || s->selected) && s->backend.abort != NULL)
         (void)s->backend.abort(s->backend.context, s->object_type);
     s->selected = false;
     s->created = false;
@@ -203,7 +203,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         }
         break;
     case KURO_SDFU_OP_ABORT:
-        if (s->created && (s->backend.abort == NULL ||
+        if ((s->created || s->selected) && (s->backend.abort == NULL ||
             !s->backend.abort(s->backend.context, s->object_type))) {
             /* Nordic's USB serial Abort is fire-and-forget: the host does not
              * read a response. Preserve state if the backend could not abort. */
