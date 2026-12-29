@@ -4,7 +4,7 @@
 
 The Nordic USB Serial DFU adapter is now integrated into the existing Adafruit 0.11.0 USB CDC / HCI-SLIP receive path. It does not create a second CDC reader or a second SLIP decoder. The adapter claims only fully shaped, short Nordic command frames before a Nordic session is active; once claimed, the session is exclusive until Abort or transport close.
 
-The implementation supports the standard Nordic serial object commands, the Programmer firmware-information queries, and sequential manifest updates for Application, SoftDevice, Bootloader, and SoftDevice + Bootloader. CI builds the real nRF52840 bootloader, runs host protocol tests, audits the 38 KiB executable FLASH region, and validates both transition and post-migration UF2 outputs. Do not treat a source commit or a queued workflow as a usable firmware artifact; use only artifacts from a successful latest workflow run.
+The implementation supports the standard Nordic serial object commands, the Programmer firmware-information queries, and sequential manifest updates for Application, SoftDevice, Bootloader, and SoftDevice + Bootloader. CI builds the real nRF52840 bootloader, runs host protocol tests, audits the 38 KiB executable FLASH region, and validates one transition-compatible UF2 output. Do not treat a source commit or a queued workflow as a usable firmware artifact; use only artifacts from a successful latest workflow run.
 
 ## Target and fixed memory layout
 
@@ -72,7 +72,6 @@ Every firmware change must pass:
 - Full ARM bootloader configure/build.
 - 38 KiB executable FLASH audit.
 - Protected HEX finalization.
-- Transition UF2 validation for stock nice!nano migration.
-- Post-migration UF2 validation for devices already running VID/PID `0x1915:0x521F`.
+- Validation of the single UF2 output using the legacy nice!nano Board ID, accepted by both stock and customized bootloaders.
 
 A successful CI build is necessary but not sufficient for full interoperability. The final hardware gate is to run Programmer `fw-read-info`, then transfer a small Application package, followed by a combined SoftDevice + Bootloader + Application package on a test device.
