@@ -82,6 +82,9 @@ uint32_t dfu_init_nordic_prevalidate(uint32_t hw_version,
                                      uint32_t image_length,
                                      const uint8_t * image_hash)
 {
+    /* Never let a failed or repeated INIT inherit an earlier digest. */
+    dfu_init_nordic_reset();
+
     /* OpenDFU must not infer which component may be written from the
      * currently installed SoftDevice. Keep the target-family guard, but
      * treat sd_req as informational package metadata only. This permits
