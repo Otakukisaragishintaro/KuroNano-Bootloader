@@ -32,6 +32,8 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_init_parser.c tests/c_nordic_init_parser_test.c -o /tmp/nordic_init_parser_test
           /tmp/nordic_init_parser_test
+          cc -std=c11 -Wall -Wextra -Werror -Ifirmware tests/c_nordic_sdfu_hash_test.c -o /tmp/nordic_sdfu_hash_test
+          /tmp/nordic_sdfu_hash_test
           cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_sdfu_wire.c tests/c_nordic_sdfu_wire_test.c -o /tmp/nordic_sdfu_wire_test
           cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_sdfu_wire.c firmware/nordic_sdfu_object.c tests/c_nordic_sdfu_object_test.c -o /tmp/nordic_sdfu_object_test
           /tmp/nordic_sdfu_object_test
@@ -50,6 +52,7 @@ jobs:
           cp firmware/nordic_sdfu_wire.c firmware/nordic_sdfu_wire.h upstream/firmware/
           cp firmware/nordic_sdfu_object.c firmware/nordic_sdfu_object.h upstream/firmware/
           cp firmware/nordic_sdfu_adapter.c firmware/nordic_sdfu_adapter.h upstream/firmware/
+          cp firmware/nordic_sdfu_hash.h upstream/firmware/
           cp firmware/nordic_sdfu_usb_callback.c upstream/firmware/
           cd upstream
           python3 scripts_hide_current_uf2.py
