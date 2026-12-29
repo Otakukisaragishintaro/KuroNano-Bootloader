@@ -49,7 +49,7 @@ static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
 static size_t build_component_packet(uint8_t *out, uint8_t type,
                                       uint32_t hw_version,
                                       bool include_fw_version,
-                                      bool include_boot_validation)
+                                      uint8_t boot_validation_count)
 {
     uint8_t init[128], command[160], hash[40], digest[32] = {0}, validation[8];
     size_t h = 0, v = 0, n = 0, c = 0, o = 0;
@@ -71,10 +71,11 @@ static size_t build_component_packet(uint8_t *out, uint8_t type,
     if (bl_size) n = put_var_field(init, n, 6u, bl_size);
     if (app_size) n = put_var_field(init, n, 7u, app_size);
     n = put_bytes_field(init, n, 8u, hash, h);
-    if (include_boot_validation) {
+    n = put_var_field(init, n, 9u, 1u); /* Programmer default isDebug=true. */
+    if (boot_validation_count > 0u)
         n = put_bytes_field(init, n, 10u, validation, v);
-        if (type == 3u) n = put_bytes_field(init, n, 10u, validation, v);
-    }
+    if (boot_validation_count > 1u)
+        n = put_bytes_field(init, n, 10u, validation, v);
 
     c = put_var_field(command, c, 1u, 1u); /* INIT command */
     c = put_bytes_field(command, c, 2u, init, n);
@@ -107,7 +108,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, true, true);
+        size_t packet_length = build_component_packet(packet, type, 52u, true, (type == 3u ? 2u : 1u));
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.sd_req_count == 0);
@@ -122,7 +123,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, true, false);
+        size_t packet_length = build_component_packet(packet, type, 52u, true, 0u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.boot_validation_count == 0);
@@ -134,7 +135,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, false, false);
+        size_t packet_length = build_component_packet(packet, type, 52u, false, 0u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.fw_version == 0u);
     }
@@ -145,12 +146,22 @@ int main(void)
         assert(!kuro_nordic_init_parse(packet, packet_length, &out));
     }
 
+    /* A combined SD+BL package may provide one BootValidation record;
+       Nordic defaults the missing second record to generated CRC. */
+    {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(
+            packet, KURO_FW_SOFTDEVICE_BOOTLOADER, 52u, true, 1u);
+        assert(kuro_nordic_init_parse(packet, packet_length, &out));
+        assert(out.boot_validation_count == 1u);
+    }
+
     /* pc-nrfutil defaults hw_version to 0xFFFFFFFF, meaning any hardware.
        The parser must preserve that value for the target-specific prevalidator. */
     {
         uint8_t packet[256];
         size_t packet_length = build_component_packet(packet, KURO_FW_APPLICATION,
-                                                       0xFFFFFFFFu, true, true);
+                                                       0xFFFFFFFFu, true, 1u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.hw_version == 0xFFFFFFFFu);
     }
@@ -171,8 +182,8 @@ int main(void)
 
     /* An unsupported hash algorithm must not be accepted. */
     memcpy(mutated, valid_application, sizeof(mutated));
-    mutated[24] = 0x08;
-    mutated[25] = 0x02;
+    mutated[26] = 0x08;
+    mutated[27] = 0x02;
     assert(!kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
 
     /* An overlong/overflowing 32-bit varint must be rejected. */
