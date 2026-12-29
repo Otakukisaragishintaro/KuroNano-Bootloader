@@ -68,21 +68,4 @@ replace_once(
 
     // Remove all buffered packets.'''
 )
-# Notify the raw sender after either a raw frame or a completed HCI frame so
-# a response deferred behind an already-active HCI transmission can proceed.
-replace_once(
-    "lib/sdk/components/libraries/hci/hci_transport.c",
-    '''            else
-            {
-                tx_sm_event_handle(TX_EVENT_SLIP_TX_DONE);
-            }
-            break;''',
-    '''            else
-            {
-                tx_sm_event_handle(TX_EVENT_SLIP_TX_DONE);
-                if (m_raw_tx_done_handler != NULL)
-                    m_raw_tx_done_handler();
-            }
-            break;'''
-)
 print("Integrated Nordic SDFU with the existing serial transport and shared SLIP layer.")
