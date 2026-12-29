@@ -183,6 +183,8 @@ static bool backend_create(void *context, uint8_t type, uint32_t size)
      * unexecuted tail, restore the committed CRC/offset, and erase only the
      * current object's pages before accepting replacement Write packets. */
     flash_nrf5x_flush(false);
+    if (dfu_nordic_data_rewind(m_data_committed_offset) != NRF_SUCCESS)
+        return false;
     flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_committed_offset, size);
     m_data_offset = m_data_committed_offset;
     m_data_crc_state = m_data_committed_crc_state;
