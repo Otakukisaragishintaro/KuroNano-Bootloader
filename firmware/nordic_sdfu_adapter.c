@@ -294,11 +294,10 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 
     if (!m_session_active)
     {
-        /* A valid Nordic USB Serial DFU session starts with Set PRN (3 bytes).
-         * Valid HCI packets have a 4-byte minimum header, so this discriminator
-         * does not consume ordinary HCI traffic. */
-        if ((packet == NULL) || (length != 3u) ||
-            (packet[0] != KURO_SDFU_OP_SET_PRN))
+        /* Nordic Programmer may query Protocol Version before configuring
+         * PRN. Intercept that one-byte command as well as the three-byte PRN
+         * command; neither is a valid HCI packet header. */
+        if (!kuro_sdfu_is_session_start(packet, length))
             return false;
         session_init();
     }
