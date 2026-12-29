@@ -18,6 +18,7 @@ typedef enum {
 
 typedef struct {
     uint32_t fw_version;
+    bool has_fw_version;
     uint32_t hw_version;
     uint32_t sd_req[KURO_NORDIC_MAX_SD_REQ];
     uint8_t sd_req_count;
