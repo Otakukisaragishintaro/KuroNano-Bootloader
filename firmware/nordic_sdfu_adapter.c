@@ -226,7 +226,8 @@ static uint8_t start_from_command(void)
     result = dfu_init_pkt_complete();
     if (result != NRF_SUCCESS)
     {
-        dfu_reset();
+        /* Do not reset before the Execute error response reaches the host. */
+        m_reset_pending = 1;
         return KURO_SDFU_RESULT_OPERATION_FAILED;
     }
 
