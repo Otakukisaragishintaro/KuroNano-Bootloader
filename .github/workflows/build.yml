@@ -91,7 +91,11 @@ jobs:
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
-          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
+          # APPROTECT remains enabled in the full HEX. Adafruit's UF2 updater
+          # accepts only the bootloader-address UICR block at 0x10001000, so
+          # omit the separate 0x10001200 APPROTECT UICR block from UF2 only.
+          python3 scripts/prepare_uf2_hex.py kuro_nano_bootloader-0.11.0_s140_6.1.1.hex kuro_nano_bootloader-0.11.0_s140_6.1.1_uf2_source.hex
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1_uf2_source.hex
           python3 scripts/patch_uf2_board_id.py kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           python3 - <<'PY'
@@ -109,10 +113,11 @@ jobs:
               for b in blocks:
                   addr = struct.unpack_from("<I", b, 12)[0]
                   size = struct.unpack_from("<I", b, 16)[0]
+                  assert not (0x10001200 <= addr < 0x10001300), f"{path}: unsupported APPROTECT UICR block 0x{addr:08X}"
                   if 0xFD800 <= addr < 0xFE000:
                       found |= struct.pack("<I", expected_id) in b[32:32+size]
               assert found, f"{path}: expected board ID 0x{expected_id:08X} not found"
-              print(f"Validated {path}: {len(blocks)} blocks, board ID 0x{expected_id:08X}")
+              print(f"Validated {path}: {len(blocks)} blocks, board ID 0x{expected_id:08X}; no unsupported APPROTECT UICR block")
 
           inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2", 0x239A00B3)
           inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2", 0x1915521F)
