@@ -261,6 +261,8 @@ static bool backend_abort(void *context, uint8_t type)
     m_update_started = 0;
     m_activation_pending = 0;
     m_reset_pending = 0;
+    m_terminal_response_queued = 0;
+    m_terminal_transfer_inflight = 0;
     m_command_size = 0;
     m_command_received = 0;
     m_total_image_size = 0;
