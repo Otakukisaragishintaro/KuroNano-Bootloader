@@ -1,0 +1,81 @@
+name: Build temporary stock-based KuroNano bootloader
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ release/temporary-stock-kuronano ]
+    paths:
+      - ".github/workflows/build-temporary.yml"
+      - "scripts/patch_minimal_identity.py"
+      - "scripts/enable_approtect_runtime.py"
+      - "scripts/finalize_hex.py"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout minimal customization
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi cmake ninja-build python3 python3-pip
+          python3 -m pip install --user intelhex
+
+      - name: Checkout unmodified Adafruit bootloader 0.11.0
+        run: |
+          git clone --branch 0.11.0 --depth 1 --recurse-submodules https://github.com/adafruit/Adafruit_nRF52_Bootloader.git upstream
+          git -C upstream submodule update --init --recursive
+
+      - name: Apply only volume label, product name and APPROTECT
+        run: |
+          cp scripts/patch_minimal_identity.py upstream/patch_minimal_identity.py
+          cp scripts/enable_approtect_runtime.py upstream/enable_approtect_runtime.py
+          cd upstream
+          python3 patch_minimal_identity.py
+          python3 enable_approtect_runtime.py
+          cd ..
+          cp scripts/finalize_hex.py ./finalize_hex.py
+
+      - name: Build stock nice!nano bootloader with APPROTECT enabled
+        run: |
+          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT
+          cmake --build build --parallel 2
+
+      - name: Generate protected HEX and stock-compatible bootloader UF2
+        run: |
+          python3 finalize_hex.py build/bootloader_mbr.hex KuroNano_PM_stock_0.11.0_s140_6.1.1.hex
+          test -s KuroNano_PM_stock_0.11.0_s140_6.1.1.hex
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o KuroNano_PM_stock_0.11.0_s140_6.1.1.uf2 build/bootloader_mbr.hex
+          test -s KuroNano_PM_stock_0.11.0_s140_6.1.1.uf2
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          for name in ("KuroNano_PM_stock_0.11.0_s140_6.1.1.uf2",):
+              data = Path(name).read_bytes()
+              assert len(data) and len(data) % 512 == 0
+              blocks = [data[i:i+512] for i in range(0, len(data), 512)]
+              assert all(struct.unpack_from("<I", b, 0)[0] == 0x0A324655 for b in blocks)
+              assert all(struct.unpack_from("<I", b, 508)[0] == 0x0AB16F30 for b in blocks)
+              assert all(struct.unpack_from("<I", b, 28)[0] == 0xD663823C for b in blocks)
+              print(f"Validated {len(blocks)} stock-family bootloader UF2 blocks")
+          # Verify APPROTECT word in the HEX output.
+          from intelhex import IntelHex
+          image = IntelHex("KuroNano_PM_stock_0.11.0_s140_6.1.1.hex")
+          assert image.gets(0x10001208, 4) == bytes((0x00, 0xFF, 0xFF, 0xFF))
+          print("Verified UICR.APPROTECT = 0xFFFFFF00 in HEX")
+          PY
+
+      - name: Upload temporary firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: KuroNano_PM_stock_0.11.0_s140_6.1.1
+          path: |
+            KuroNano_PM_stock_0.11.0_s140_6.1.1.hex
+            KuroNano_PM_stock_0.11.0_s140_6.1.1.uf2
+          if-no-files-found: error
+          retention-days: 90
