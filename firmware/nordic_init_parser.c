@@ -89,15 +89,18 @@ static bool parse_boot_validation(const uint8_t *p, size_t n, uint8_t *type)
             have_type = true;
         } else if (f == 2) {
             if (w != 2 || have_bytes || !read_bytes(&r, &b, &len)) return false;
-            /* pc-nrfutil emits empty bytes for generated CRC validation;
-               bytes are populated only for signature-based validation. */
+            /* Nordic SDK 15.3 requires the bytes field even for
+             * NO_VALIDATION and generated CRC; both encode an empty value.
+             * SHA256/ECDSA boot-validation payloads are not implemented by
+             * this backend and must not be silently accepted. */
             if (len != 0) return false;
             have_bytes = true;
         } else if (!skip_field(&r, w)) return false;
     }
-    /* Require generated CRC validation. Do not silently ignore absent,
-       disabled, SHA-only, or ECDSA boot-chain validation modes. */
-    if (!have_type || !have_bytes || parsed_type != 1) return false;
+    /* Accept Nordic's NO_VALIDATION and generated-CRC modes. The adapter
+       independently verifies the SHA-256 hash of the complete image.
+       SHA256-per-component and ECDSA boot validation need separate support. */
+    if (!have_type || !have_bytes || parsed_type > 1) return false;
     *type = (uint8_t)parsed_type;
     return true;
 }
@@ -149,11 +152,15 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
             }
         } else if (!skip_field(&r, w)) return false;
     }
-    /* fw_version, hw_version, type and hash are mandatory. sd_req is
-       retained as package metadata but is deliberately not used to gate
-       OpenDFU writes: standalone SD/BL packages must remain flashable even
-       when the currently installed SoftDevice differs or is absent. */
-    if ((seen & 0x8Bu) != 0x8Bu) return false;
+    /* Nordic SDK requires hw_version, type and hash. fw_version is
+       optional for Application/SoftDevice updates when version downgrade
+       prevention is disabled, but remains mandatory for BL-containing
+       packages. sd_req is retained as metadata and is not used as a write
+       gate by this OpenDFU-compatible recovery path. */
+    if ((seen & 0x8Au) != 0x8Au) return false;
+    if ((o->type == KURO_FW_BOOTLOADER ||
+         o->type == KURO_FW_SOFTDEVICE_BOOTLOADER) && !(seen & 0x01u))
+        return false;
     uint8_t expected_boot_validation_count;
     switch (o->type) {
     case KURO_FW_APPLICATION:
@@ -181,15 +188,12 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
     }
 
     /*
-     * Nordic SDK Open Bootloader (including the SDK 15.3 open_bootloader
-     * dfu-cc.proto) predates the BootValidation field and does not send it.
-     * Newer packages may include generated-CRC BootValidation records;
-     * parse_boot_validation() still validates those strictly when present.
-     * Accept either the legacy no-field form or the complete modern form,
-     * but never a partial set for SD+BL.
+     * BootValidation is a repeated optional field in Nordic SDK 15.3.
+     * The official post-validation code defaults missing entries to CRC,
+     * including a missing second entry in an SD+BL package. Permit zero
+     * through the component count; reject excess entries in the loop above.
      */
-    return (o->boot_validation_count == 0) ||
-           (o->boot_validation_count == expected_boot_validation_count);
+    return o->boot_validation_count <= expected_boot_validation_count;
 }
 
 static bool parse_command(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
