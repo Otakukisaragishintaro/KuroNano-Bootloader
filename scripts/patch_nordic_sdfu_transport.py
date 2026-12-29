@@ -40,15 +40,15 @@ uint32_t hci_slip_rx_buffer_register(uint8_t * p_buffer, uint32_t length)
 
 replace_once(
     "lib/sdk/components/libraries/hci/hci_slip.c",
-    ```    m_rx_received_count = 0;
+    '''    m_rx_received_count = 0;
     handle_rx_byte      = handle_rx_byte_wait_start;
-    return NRF_SUCCESS;```,
-    ```    m_rx_received_count = 0;
+    return NRF_SUCCESS;''',
+    '''    m_rx_received_count = 0;
     /* Nordic Open USB DFU accepts SLIP frames without a leading END byte.
      * Keep the decoder in payload mode after every RX buffer re-arm; a
      * leading END remains harmless and is treated as an empty delimiter. */
     handle_rx_byte      = handle_rx_byte_default;
-    return NRF_SUCCESS;```
+    return NRF_SUCCESS;'''
 )
 
 replace_once(
