@@ -44,7 +44,9 @@ static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
 
 /* Build a valid Nordic Packet without sd_req. OpenDFU must still accept
  * Application, SoftDevice, Bootloader and combined SD+BL independently. */
-static size_t build_component_packet(uint8_t *out, uint8_t type, uint32_t hw_version)
+static size_t build_component_packet(uint8_t *out, uint8_t type,
+                                      uint32_t hw_version,
+                                      bool include_boot_validation)
 {
     uint8_t init[128], command[160], hash[40], digest[32] = {0}, validation[8];
     size_t h = 0, v = 0, n = 0, c = 0, o = 0;
@@ -65,8 +67,10 @@ static size_t build_component_packet(uint8_t *out, uint8_t type, uint32_t hw_ver
     if (bl_size) n = put_var_field(init, n, 6u, bl_size);
     if (app_size) n = put_var_field(init, n, 7u, app_size);
     n = put_bytes_field(init, n, 8u, hash, h);
-    n = put_bytes_field(init, n, 10u, validation, v);
-    if (type == 3u) n = put_bytes_field(init, n, 10u, validation, v);
+    if (include_boot_validation) {
+        n = put_bytes_field(init, n, 10u, validation, v);
+        if (type == 3u) n = put_bytes_field(init, n, 10u, validation, v);
+    }
 
     c = put_var_field(command, c, 1u, 1u); /* INIT command */
     c = put_bytes_field(command, c, 2u, init, n);
@@ -99,11 +103,24 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u);
+        size_t packet_length = build_component_packet(packet, type, 52u, true);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.sd_req_count == 0);
         assert(out.boot_validation_count == (type == KURO_FW_SOFTDEVICE_BOOTLOADER ? 2 : 1));
+    }
+
+    /*
+     * Nordic SDK Open Bootloader's legacy dfu-cc.proto has no BootValidation
+     * field. The same four firmware component layouts must parse without it.
+     */
+    for (uint8_t type = KURO_FW_APPLICATION;
+         type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(packet, type, 52u, false);
+        assert(kuro_nordic_init_parse(packet, packet_length, &out));
+        assert(out.type == (kuro_nordic_fw_type_t)type);
+        assert(out.boot_validation_count == 0);
     }
 
     /* pc-nrfutil defaults hw_version to 0xFFFFFFFF, meaning any hardware.
@@ -111,7 +128,7 @@ int main(void)
     {
         uint8_t packet[256];
         size_t packet_length = build_component_packet(packet, KURO_FW_APPLICATION,
-                                                       0xFFFFFFFFu);
+                                                       0xFFFFFFFFu, true);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.hw_version == 0xFFFFFFFFu);
     }
