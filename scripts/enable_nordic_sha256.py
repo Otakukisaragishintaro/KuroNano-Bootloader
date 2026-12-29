@@ -76,29 +76,69 @@ static uint32_t m_nordic_expected_image_length;
 static uint8_t m_nordic_init_pending;
 static uint8_t m_nordic_hash_active;
 
+static bool dfu_init_nordic_sd_req_ok(uint8_t fw_type,
+                                       const uint32_t * sd_req,
+                                       uint32_t sd_req_count,
+                                       bool has_fw_version)
+{
+    /* Match Nordic SDK 15's sd_req_ok() semantics used by pc-nrf-dfu-js.
+     * SoftDevice updates always require an explicit compatible predecessor;
+     * other component types may use SD_REQ_APP_OVERWRITES_SD (0). */
+    const bool prevent_downgrade = (fw_type == 1u); /* DFU_FW_TYPE_SOFTDEVICE */
+
+    if ((sd_req_count != 0u) && (sd_req == NULL))
+        return false;
+
+    if (is_sd_existed())
+    {
+        if ((sd_req_count != 0u) && (sd_req[0] != 0u))
+        {
+            const uint16_t current_fwid = SD_FWID_GET(MBR_SIZE);
+            for (uint32_t i = 0; i < sd_req_count; ++i)
+            {
+                if (sd_req[i] == current_fwid)
+                    return true;
+            }
+            return false;
+        }
+
+        if (fw_type == 0u) /* DFU_FW_TYPE_APPLICATION */
+            return true;
+
+        return (!prevent_downgrade || (fw_type != 1u));
+    }
+
+    if ((sd_req_count != 0u) && (sd_req[0] != 0u))
+        return false;
+
+    return (!prevent_downgrade || has_fw_version);
+}
+
 uint32_t dfu_init_nordic_prevalidate(uint32_t hw_version,
                                      const uint32_t * sd_req,
                                      uint32_t sd_req_count,
                                      uint32_t image_length,
+                                     uint8_t fw_type,
+                                     bool has_fw_version,
                                      const uint8_t * image_hash)
 {
     /* Never let a failed or repeated INIT inherit an earlier digest. */
     dfu_init_nordic_reset();
 
-    /* OpenDFU must not infer which component may be written from the
-     * currently installed SoftDevice. Keep the target-family guard, but
-     * treat sd_req as informational package metadata only. This permits
-     * standalone Bootloader/SoftDevice updates and intentional cross-version
-     * recovery packages. */
-    (void)sd_req;
-    (void)sd_req_count;
-    if ((image_hash == NULL) || (image_length == 0))
+    if ((image_hash == NULL) || (image_length == 0) ||
+        (fw_type > 3u) || (sd_req_count > 16u))
         return NRF_ERROR_INVALID_PARAM;
+
     /* pc-nrfutil's documented default is 0xFFFFFFFF (any hardware).
      * This bootloader is built only for nRF52840/nice!nano; retain the
      * explicit 52 target check while accepting the official wildcard. */
     if ((hw_version != 52u) && (hw_version != 0xFFFFFFFFu))
         return NRF_ERROR_FORBIDDEN;
+
+    if (!dfu_init_nordic_sd_req_ok(fw_type, sd_req, sd_req_count,
+                                   has_fw_version))
+        return NRF_ERROR_FORBIDDEN;
+
     memcpy(m_nordic_expected_hash, image_hash, sizeof(m_nordic_expected_hash));
     m_nordic_expected_image_length = image_length;
     m_nordic_init_pending = 1;
@@ -155,6 +195,8 @@ uint32_t dfu_init_nordic_prevalidate(uint32_t hw_version,
                                      const uint32_t * sd_req,
                                      uint32_t sd_req_count,
                                      uint32_t image_length,
+                                     uint8_t fw_type,
+                                     bool has_fw_version,
                                      const uint8_t * image_hash);
 uint8_t dfu_init_nordic_pending(void);
 void dfu_init_nordic_start_complete(void);
