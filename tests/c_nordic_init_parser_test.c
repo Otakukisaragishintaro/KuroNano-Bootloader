@@ -147,7 +147,7 @@ int main(void)
     {
         uint8_t packet[256];
         size_t packet_length = build_component_packet(packet, KURO_FW_BOOTLOADER,
-                                                       52u, false, false);
+                                                       52u, 1u, false, false, 0u);
         assert(!kuro_nordic_init_parse(packet, packet_length, &out));
     }
 
