@@ -69,11 +69,14 @@ int main(void)
     const uint8_t mtu[] = {0x07};
     const uint8_t set_prn[] = {0x02, 2, 0};
     const uint8_t abort_cmd[] = {0x0C};
+    const uint8_t protocol_version[] = {0x00};
     const uint8_t create_data_2[] = {0x01, 2, 8, 0, 0, 0};
     const uint8_t write_e[] = {0x08, 17, 18, 19, 20};
     const uint8_t write_f[] = {0x08, 21, 22, 23, 24};
 
     kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, protocol_version, sizeof(protocol_version), r) == 4);
+    assert(r[0] == 0x60 && r[1] == 0x00 && r[2] == 0x01 && r[3] == 0x01);
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
