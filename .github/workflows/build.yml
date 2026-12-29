@@ -9,14 +9,19 @@ on:
       - "README.md"
       - "docs/**"
       - "CHANGELOG.md"
+      - "VERSION"
+      - "RELEASE_NOTES.md"
       - "scripts/patch_minimal_identity.py"
       - "scripts/remove_current_uf2_export.py"
       - "scripts/disable_bootloader_board_id_check.py"
       - "scripts/enable_approtect_runtime.py"
       - "scripts/finalize_hex.py"
+      - "scripts/build_combined_uf2.py"
+      - "scripts/test_build_combined_uf2.py"
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
 
 jobs:
   build:
@@ -47,6 +52,10 @@ jobs:
           python3 remove_current_uf2_export.py
           python3 enable_approtect_runtime.py
           python3 disable_bootloader_board_id_check.py
+
+      - name: Test combined APP + Bootloader UF2 package builder
+        run: |
+          python3 scripts/test_build_combined_uf2.py
 
       - name: Build stock nice!nano bootloader with minimal KuroNano changes
         run: |
@@ -88,7 +97,8 @@ jobs:
           assert '"CURRENT UF2"' not in ghostfat
           assert "generate the UF2 file data on-the-fly" not in ghostfat
           assert "memcpy(bl->data, (void *)addr" not in ghostfat
-          # Preserve original GhostFAT FAT allocation and UF2 data-region LBA.
+          # The hidden third info[] slot is a layout reservation: removing it
+          # shifts UF2 onto INDEX.HTM's cluster and breaks MSC write LBAs.
           assert 'Reserved UF2 layout slot. It is deliberately not exposed' in ghostfat
           assert "NUM_FILES          (ARRAY_SIZE(info))" in ghostfat
           assert "UF2_FIRST_SECTOR   ((NUM_FILES + 1) * BPB_SECTORS_PER_CLUSTER)" in ghostfat
@@ -130,3 +140,27 @@ jobs:
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish KuroNano 0.11.0 GitHub Release
+        if: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: KuroNano 0.11.0' }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.11.0 \
+            --target "${GITHUB_SHA}" \
+            --title "KuroNano Bootloader 0.11.0" \
+            --notes-file RELEASE_NOTES.md \
+            kuro_nano_bootloader-0.11.0_s140_6.1.1.hex \
+            kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
+
+      - name: Clean up superseded build history
+        if: "${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: KuroNano 0.11.0' }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          gh run list --limit 100 --json databaseId,workflowName --jq '.[] | select(.databaseId != (env.CURRENT_RUN_ID | tonumber)) | select(.workflowName | test("temporary|KuroNano|kuro"; "i")) | .databaseId' > old-runs.txt
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] && gh run delete "$run_id" --repo "$GITHUB_REPOSITORY" || true
+          done < old-runs.txt
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release%2Ftemporary-stock-kuronano" || true
