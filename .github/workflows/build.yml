@@ -32,6 +32,8 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_init_parser.c tests/c_nordic_init_parser_test.c -o /tmp/nordic_init_parser_test
           /tmp/nordic_init_parser_test
+          cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_sdfu_wire.c tests/c_nordic_sdfu_wire_test.c -o /tmp/nordic_sdfu_wire_test
+          /tmp/nordic_sdfu_wire_test
       - name: Checkout Adafruit bootloader 0.11.0
         run: |
           git clone --branch 0.11.0 --depth 1 --recurse-submodules https://github.com/adafruit/Adafruit_nRF52_Bootloader.git upstream
