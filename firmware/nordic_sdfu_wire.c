@@ -5,7 +5,12 @@
 bool kuro_sdfu_is_session_start(const uint8_t *packet, size_t length)
 {
     if (packet == NULL) return false;
-    return ((length == 1u) && (packet[0] == KURO_SDFU_OP_PROTOCOL_VERSION)) ||
+    return ((length == 1u) &&
+            (packet[0] == KURO_SDFU_OP_PROTOCOL_VERSION ||
+             packet[0] == KURO_SDFU_OP_GET_HARDWARE_VERSION)) ||
+           ((length == 2u) &&
+            (packet[0] == KURO_SDFU_OP_GET_FIRMWARE_VERSION ||
+             packet[0] == KURO_SDFU_OP_PING)) ||
            ((length == 3u) && (packet[0] == KURO_SDFU_OP_SET_PRN));
 }
 
