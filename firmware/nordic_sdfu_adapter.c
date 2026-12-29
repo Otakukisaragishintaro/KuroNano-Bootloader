@@ -317,10 +317,10 @@ static uint8_t start_from_command(void)
         return KURO_SDFU_RESULT_OPERATION_FAILED;
     }
 
-    /* Nordic INIT was fully parsed and prevalidated above. Mirror the
-     * native serial INIT state/timer transition without invoking its legacy
-     * protobuf parser or requiring an artificial init-packet buffer. */
-    result = dfu_nordic_init_complete();
+    /* The SHA-256 patch adds a Nordic-specific pending-INIT branch to
+     * the native completion function. It consumes the prevalidated Nordic
+     * metadata and performs the normal RDY -> RX_DATA_PKT transition. */
+    result = dfu_init_pkt_complete();
     if (result != NRF_SUCCESS)
     {
         /* Do not reset before the Execute error response reaches the host. */
