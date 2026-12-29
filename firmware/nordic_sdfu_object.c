@@ -227,7 +227,10 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->backend.write == NULL ||
             !s->backend.write(s->backend.context, s->object_type, s->offset,
                               req.payload, req.payload_length)) {
-            return fail(req.opcode, KURO_SDFU_RESULT_OPERATION_FAILED, out, cap);
+            uint8_t write_result = (s->backend.write_failure_result != NULL)
+                ? s->backend.write_failure_result(s->backend.context)
+                : KURO_SDFU_RESULT_OPERATION_FAILED;
+            return fail(req.opcode, write_result, out, cap);
         }
         s->crc_state = crc32_update(s->crc_state, req.payload, req.payload_length);
         s->offset += (uint32_t)req.payload_length;
