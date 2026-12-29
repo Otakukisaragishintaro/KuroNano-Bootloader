@@ -1,0 +1,314 @@
+#include "nordic_sdfu_adapter.h"
+
+#include <string.h>
+#include "dfu.h"
+#include "dfu_init.h"
+#include "dfu_types.h"
+#include "hci_transport.h"
+#include "nrf_error.h"
+
+#define SDFU_COMMAND_CAPACITY 512u
+#define SDFU_DATA_OBJECT_SIZE 4096u
+#define SDFU_SERIAL_MTU 512u
+#define SDFU_WRITE_CAPACITY 512u
+#define SDFU_BOOTLOADER_LIMIT 0x9800u
+
+static kuro_sdfu_object_session_t m_session;
+static uint8_t m_session_active;
+static uint8_t m_command[SDFU_COMMAND_CAPACITY];
+static uint32_t m_command_size;
+static uint32_t m_command_received;
+static uint32_t m_total_image_size;
+static uint32_t m_data_offset;
+static uint32_t m_data_crc_state = 0xFFFFFFFFu;
+static uint32_t m_write_buffer[SDFU_WRITE_CAPACITY / 4u] __attribute__((aligned(4)));
+static uint8_t m_tx_buffer[16];
+static uint8_t m_tx_length;
+static uint8_t m_tx_pending;
+static uint8_t m_update_started;
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t length)
+{
+    uint32_t i;
+    for (i = 0; i < length; ++i)
+    {
+        uint32_t bit;
+        crc ^= data[i];
+        for (bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
+    }
+    return crc;
+}
+
+static uint32_t crc32_value(void)
+{
+    return m_data_crc_state ^ 0xFFFFFFFFu;
+}
+
+static void tx_try(void)
+{
+    if (m_tx_pending && (hci_transport_raw_tx(m_tx_buffer, m_tx_length) == NRF_SUCCESS))
+        m_tx_pending = 0;
+}
+
+static void tx_done(void)
+{
+    tx_try();
+}
+
+static void tx_queue(const uint8_t *data, uint32_t length)
+{
+    if ((data == NULL) || (length == 0) || (length > sizeof(m_tx_buffer)))
+        return;
+    memcpy(m_tx_buffer, data, length);
+    m_tx_length = (uint8_t)length;
+    m_tx_pending = 1;
+    tx_try();
+}
+
+static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t *info)
+{
+    (void)context;
+    if (info == NULL) return false;
+    info->max_size = (type == KURO_SDFU_OBJECT_COMMAND) ?
+                     SDFU_COMMAND_CAPACITY : SDFU_DATA_OBJECT_SIZE;
+    if (type == KURO_SDFU_OBJECT_COMMAND)
+    {
+        info->offset = 0;
+        info->crc32 = 0;
+    }
+    else
+    {
+        info->offset = m_data_offset;
+        info->crc32 = crc32_value();
+    }
+    return true;
+}
+
+static bool backend_create(void *context, uint8_t type, uint32_t size)
+{
+    (void)context;
+    if (type == KURO_SDFU_OBJECT_COMMAND)
+    {
+        if (size > sizeof(m_command)) return false;
+        m_command_size = size;
+        m_command_received = 0;
+        memset(m_command, 0, sizeof(m_command));
+        return true;
+    }
+    return (type == KURO_SDFU_OBJECT_DATA) && m_update_started &&
+           (size <= SDFU_DATA_OBJECT_SIZE);
+}
+
+static bool backend_write(void *context, uint8_t type, uint32_t offset,
+                          const uint8_t *data, size_t length)
+{
+    (void)context;
+    if ((data == NULL) || (length == 0) || ((length & 3u) != 0))
+        return false;
+
+    if (type == KURO_SDFU_OBJECT_COMMAND)
+    {
+        if ((offset != m_command_received) ||
+            (length > m_command_size - m_command_received))
+            return false;
+        memcpy(m_command + offset, data, length);
+        m_command_received += (uint32_t)length;
+        return true;
+    }
+
+    if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started ||
+        (offset != m_data_offset) || (length > sizeof(m_write_buffer)) ||
+        (m_data_offset > m_total_image_size) ||
+        (length > (m_total_image_size - m_data_offset)))
+        return false;
+
+    memcpy(m_write_buffer, data, length);
+    dfu_update_packet_t packet;
+    packet.packet_type = DATA_PACKET;
+    packet.params.data_packet.packet_length = (uint32_t)(length / 4u);
+    packet.params.data_packet.p_data_packet = m_write_buffer;
+
+    uint32_t result = dfu_data_pkt_handle(&packet);
+    if ((result != NRF_SUCCESS) &&
+        !((result == NRF_ERROR_INVALID_LENGTH) &&
+          ((m_data_offset + length) < m_total_image_size)))
+        return false;
+
+    m_data_crc_state = crc32_update(m_data_crc_state, data, (uint32_t)length);
+    m_data_offset += (uint32_t)length;
+    return true;
+}
+
+static bool start_from_command(void)
+{
+    kuro_nordic_init_t init;
+    dfu_start_packet_t start;
+    dfu_update_packet_t packet;
+    uint32_t total;
+    uint32_t result;
+    uint32_t dummy_init_word = 0;
+
+    if (!kuro_nordic_init_parse(m_command, m_command_received, &init))
+        return false;
+
+    total = init.sd_size + init.bl_size + init.app_size;
+    if ((total == 0) || (total < init.sd_size) ||
+        (total < init.bl_size) || (total < init.app_size) ||
+        (init.bl_size > SDFU_BOOTLOADER_LIMIT))
+        return false;
+
+    memset(&start, 0, sizeof(start));
+    start.sd_image_size = init.sd_size;
+    start.bl_image_size = init.bl_size;
+    start.app_image_size = init.app_size;
+
+    switch (init.type)
+    {
+        case KURO_FW_APPLICATION: start.dfu_update_mode = DFU_UPDATE_APP; break;
+        case KURO_FW_SOFTDEVICE: start.dfu_update_mode = DFU_UPDATE_SD; break;
+        case KURO_FW_BOOTLOADER: start.dfu_update_mode = DFU_UPDATE_BL; break;
+        case KURO_FW_SOFTDEVICE_BOOTLOADER:
+            start.dfu_update_mode = DFU_UPDATE_SD | DFU_UPDATE_BL;
+            break;
+        default: return false;
+    }
+
+    result = dfu_init_nordic_prevalidate(init.hw_version, init.sd_req,
+                                         init.sd_req_count, total, init.hash);
+    if (result != NRF_SUCCESS) return false;
+
+    memset(&packet, 0, sizeof(packet));
+    packet.packet_type = START_PACKET;
+    packet.params.start_packet = &start;
+    result = dfu_start_pkt_handle(&packet);
+    if (result != NRF_SUCCESS)
+    {
+        dfu_init_nordic_reset();
+        return false;
+    }
+
+    /* Move the existing Adafruit single-bank state machine through its
+     * INIT-received transition. Nordic INIT metadata was already validated
+     * above; the patched completion handler skips legacy CRC16 parsing. */
+    packet.packet_type = INIT_PACKET;
+    packet.params.data_packet.packet_length = 1;
+    packet.params.data_packet.p_data_packet = &dummy_init_word;
+    result = dfu_init_pkt_handle(&packet);
+    if (result == NRF_SUCCESS) result = dfu_init_pkt_complete();
+    if (result != NRF_SUCCESS)
+    {
+        dfu_reset();
+        return false;
+    }
+
+    m_total_image_size = total;
+    m_data_offset = 0;
+    m_data_crc_state = 0xFFFFFFFFu;
+    m_update_started = 1;
+    return true;
+}
+
+static bool backend_execute(void *context, uint8_t type, uint32_t size)
+{
+    (void)context;
+    if (type == KURO_SDFU_OBJECT_COMMAND)
+    {
+        if ((size != m_command_size) || (m_command_received != m_command_size))
+            return false;
+        return start_from_command();
+    }
+
+    if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started)
+        return false;
+
+    if (m_data_offset == m_total_image_size)
+    {
+        if (dfu_image_validate() != NRF_SUCCESS)
+            return false;
+        if (dfu_image_activate() != NRF_SUCCESS)
+            return false;
+        m_update_started = 0;
+    }
+    return true;
+}
+
+static bool backend_abort(void *context, uint8_t type)
+{
+    (void)context;
+    (void)type;
+    /* The upstream DFU API's reset path safely discards an incomplete update
+     * and restarts in the bootloader. Abort is intentionally fire-and-forget. */
+    if (m_update_started) dfu_reset();
+    m_update_started = 0;
+    m_command_size = 0;
+    m_command_received = 0;
+    m_total_image_size = 0;
+    m_data_offset = 0;
+    m_data_crc_state = 0xFFFFFFFFu;
+    return true;
+}
+
+static void session_init(void)
+{
+    const kuro_sdfu_backend_t backend = {
+        .select = backend_select,
+        .create = backend_create,
+        .write = backend_write,
+        .execute = backend_execute,
+        .abort = backend_abort,
+        .context = NULL,
+        .max_data_object_size = SDFU_DATA_OBJECT_SIZE,
+        .serial_mtu = SDFU_SERIAL_MTU
+    };
+    kuro_sdfu_object_session_init(&m_session, &backend);
+    m_session_active = 1;
+}
+
+bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
+{
+    uint8_t response[16];
+    size_t response_length;
+
+    if (!m_session_active)
+    {
+        /* A valid Nordic USB Serial DFU session starts with Set PRN (3 bytes).
+         * Valid HCI packets have a 4-byte minimum header, so this discriminator
+         * does not consume ordinary HCI traffic. */
+        if ((packet == NULL) || (length != 3u) ||
+            (packet[0] != KURO_SDFU_OP_SET_PRN))
+            return false;
+        session_init();
+    }
+
+    response_length = kuro_sdfu_object_process(&m_session, packet, length,
+                                               response, sizeof(response));
+    if (response_length != 0)
+        tx_queue(response, (uint32_t)response_length);
+    else
+    {
+        response_length = kuro_sdfu_object_take_prn_response(
+            &m_session, response, sizeof(response));
+        if (response_length != 0)
+            tx_queue(response, (uint32_t)response_length);
+    }
+
+    if ((length == 1u) && (packet[0] == KURO_SDFU_OP_ABORT))
+        m_session_active = 0;
+    return true;
+}
+
+void kuro_nordic_sdfu_tx_done(void)
+{
+    tx_done();
+}
+
+void kuro_nordic_sdfu_close(void)
+{
+    /* Do not call the backend abort hook on a transport close: USB mode
+     * transitions must not trigger an unsolicited MCU reset. */
+    memset(&m_session, 0, sizeof(m_session));
+    m_session_active = 0;
+    m_tx_pending = 0;
+    m_tx_length = 0;
+}
