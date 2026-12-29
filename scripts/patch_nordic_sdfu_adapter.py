@@ -19,6 +19,7 @@ replace_once(
   firmware/nordic_sdfu_wire.c
   firmware/nordic_sdfu_object.c
   firmware/nordic_sdfu_adapter.c
+  firmware/nordic_sdfu_usb_callback.c
   src/flash_nrf5x.c'''
 )
 replace_once(
