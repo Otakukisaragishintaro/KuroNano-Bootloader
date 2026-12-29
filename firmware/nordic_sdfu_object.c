@@ -276,10 +276,16 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
                 result = KURO_SDFU_RESULT_INVALID_PARAMETER;
                 break;
             }
-            if (s->backend.create == NULL ||
-                !s->backend.create(s->backend.context, type, effective_size))
+            if (s->backend.create == NULL)
             {
-                result = KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
+                result = KURO_SDFU_RESULT_OPERATION_FAILED;
+                break;
+            }
+            if (!s->backend.create(s->backend.context, type, effective_size))
+            {
+                result = (s->backend.create_failure_result != NULL)
+                    ? s->backend.create_failure_result(s->backend.context)
+                    : KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
                 break;
             }
 
