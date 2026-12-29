@@ -20,6 +20,8 @@ typedef struct {
     bool (*create)(void *context, uint8_t type, uint32_t size);
     bool (*write)(void *context, uint8_t type, uint32_t offset,
                   const uint8_t *data, size_t length);
+    /* Optional precise Nordic result for a failed synchronous write. */
+    uint8_t (*write_failure_result)(void *context);
     /* Return a Nordic DFU result code; SUCCESS is 0x01. */
     uint8_t (*execute)(void *context, uint8_t type, uint32_t size);
     bool (*abort)(void *context, uint8_t type);
