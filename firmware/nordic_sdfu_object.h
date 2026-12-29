@@ -5,7 +5,7 @@
 
 #define KURO_SDFU_OBJECT_COMMAND 1u
 #define KURO_SDFU_OBJECT_DATA 2u
-#define KURO_SDFU_COMMAND_MAX_SIZE 1024u
+#define KURO_SDFU_COMMAND_MAX_SIZE 512u
 
 typedef struct {
     uint32_t max_size;

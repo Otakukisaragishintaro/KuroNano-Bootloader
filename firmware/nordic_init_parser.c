@@ -192,7 +192,7 @@ bool kuro_nordic_init_parse(const uint8_t *data, size_t length,
 {
     reader_t r;
     bool have_command = false, have_signed = false;
-    if (!data || !out || length == 0 || length > 1024) return false;
+    if (!data || !out || length == 0 || length > 512) return false;
     memset(out, 0, sizeof(*out));
     r = (reader_t){data, length, 0};
     while (r.at < r.n) {
