@@ -215,6 +215,8 @@ int main(void)
     /* Reconnect at an Execute-committed boundary. OpenDFU re-selects the
        object, sends an idempotent Execute, then resumes with Write directly. */
     kuro_sdfu_object_session_init(&s, &backend);
+    /* OpenDFU re-sends Set PRN for each new serial transport session. */
+    assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 7) == 32);
     assert(s.crc_state == (mock_crc32(mock.bytes, 32) ^ 0xFFFFFFFFu));
@@ -230,6 +232,8 @@ int main(void)
     /* Reconnect halfway through an object. Select must return the live offset
        and CRC so OpenDFU resumes the same object without Create or erase. */
     kuro_sdfu_object_session_init(&s, &backend);
+    /* PRN is negotiated again after reconnect; it is not persisted in DFU state. */
+    assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 7) == 36);
     assert(kuro_sdfu_read_u32_le(r + 11) == mock_crc32(mock.bytes, 36));
@@ -252,6 +256,8 @@ int main(void)
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
     assert(send(&s, write_e, sizeof(write_e), r) == 0);
     kuro_sdfu_object_session_init(&s, &backend);
+    /* Reconnected OpenDFU transport re-applies its PRN interval. */
+    assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 7) == 52);
     assert(s.created && s.object_size == 16 && s.object_end == 64);
