@@ -52,10 +52,6 @@ bool kuro_sdfu_request_parse(const uint8_t *packet, size_t length,
     }
 
     if (length != expected) return false;
-    if (packet[0] == KURO_SDFU_OP_CREATE_OBJECT &&
-        (packet[1] != 1u && packet[1] != 2u)) return false;
-    if (packet[0] == KURO_SDFU_OP_SELECT_OBJECT &&
-        (packet[1] != 1u && packet[1] != 2u)) return false;
 
     request->opcode = packet[0];
     request->payload = packet + 1;
