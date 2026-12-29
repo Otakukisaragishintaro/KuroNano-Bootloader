@@ -492,10 +492,14 @@ static void process_sdfu_packet(const uint8_t *packet, uint32_t length)
 
     if (set_prn)
     {
-        if (m_session_active)
-            kuro_sdfu_object_session_reset(&m_session);
-        session_init();
-        m_session_active = 1;
+        /* Set PRN is a transport setting, not an Abort/new DFU transaction.
+         * Preserve any selected or partially written object when the host
+         * refreshes its notification interval. */
+        if (!m_session_active)
+        {
+            session_init();
+            m_session_active = 1;
+        }
     }
     else if (!m_session_active)
     {
