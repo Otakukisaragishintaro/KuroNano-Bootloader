@@ -57,7 +57,15 @@ jobs:
           from pathlib import Path
           from intelhex import IntelHex
           import struct
-          import json\n          compile_commands = json.loads(Path("build/compile_commands.json").read_text())\n          main_commands = [entry["command"] for entry in compile_commands if entry["file"].endswith("/src/main.c")]\n          assert main_commands and all("ENABLE_APPROTECT" in command for command in main_commands), "APPROTECT compile-time default is not enabled"\n          main_source = Path("upstream/src/main.c").read_text()\n          assert "static void approtect_uicr_enable(void)" in main_source\n          assert "approtect_uicr_enable();" in main_source\n          assert main_source.index("approtect_uicr_enable();") < main_source.index("board_init")\n          hex_image = IntelHex("kuro_nano_bootloader-0.11.0_s140_6.1.1.hex")
+          import json
+          compile_commands = json.loads(Path("build/compile_commands.json").read_text())
+          main_commands = [entry["command"] for entry in compile_commands if entry["file"].endswith("/src/main.c")]
+          assert main_commands and all("ENABLE_APPROTECT" in command for command in main_commands), "APPROTECT compile-time default is not enabled"
+          main_source = Path("upstream/src/main.c").read_text()
+          assert "static void approtect_uicr_enable(void)" in main_source
+          assert "approtect_uicr_enable();" in main_source
+          assert main_source.index("approtect_uicr_enable();") < main_source.index("board_init", main_source.index("int main(void) {"))
+          hex_image = IntelHex("kuro_nano_bootloader-0.11.0_s140_6.1.1.hex")
           assert hex_image.gets(0x10001208, 4) == bytes((0x00, 0xFF, 0xFF, 0xFF))
           uf2_path = Path("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2")
           raw = uf2_path.read_bytes()
