@@ -22,6 +22,8 @@ typedef struct {
                   const uint8_t *data, size_t length);
     bool (*execute)(void *context, uint8_t type, uint32_t size);
     bool (*abort)(void *context, uint8_t type);
+    bool (*get_hardware_version)(void *context, uint8_t payload[20]);
+    bool (*get_firmware_version)(void *context, uint8_t index, uint8_t payload[13]);
     void *context;
     uint32_t max_data_object_size;
     uint16_t serial_mtu;
