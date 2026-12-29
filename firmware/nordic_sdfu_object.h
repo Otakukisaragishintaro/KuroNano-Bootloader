@@ -36,6 +36,7 @@ typedef struct {
     kuro_sdfu_backend_t backend;
     bool selected;
     bool created;
+    bool execute_completed;
     uint8_t object_type;
     uint32_t object_size;
     uint32_t object_end;
