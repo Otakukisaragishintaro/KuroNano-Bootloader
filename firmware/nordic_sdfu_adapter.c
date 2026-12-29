@@ -278,13 +278,13 @@ static bool backend_hardware_version(void *context, uint8_t payload[20])
     (void)context;
     if (payload == NULL) return false;
 
-    /* Nordic's hardware response order is Part, Variant, ROM size,
-     * ROM page size, then RAM size. */
+    /* Match Nordic DfuTransportSerial.getHardwareVersion():
+     * Part, Variant, ROM size, RAM size, then ROM page size. */
     kuro_sdfu_write_u32_le(payload, NRF_FICR->INFO.PART);
     kuro_sdfu_write_u32_le(payload + 4, NRF_FICR->INFO.VARIANT);
     kuro_sdfu_write_u32_le(payload + 8, NRF_FICR->INFO.FLASH * 1024u);
-    kuro_sdfu_write_u32_le(payload + 12, NRF_FICR->CODEPAGESIZE);
-    kuro_sdfu_write_u32_le(payload + 16, NRF_FICR->INFO.RAM * 1024u);
+    kuro_sdfu_write_u32_le(payload + 12, NRF_FICR->INFO.RAM * 1024u);
+    kuro_sdfu_write_u32_le(payload + 16, NRF_FICR->CODEPAGESIZE);
     return true;
 }
 
