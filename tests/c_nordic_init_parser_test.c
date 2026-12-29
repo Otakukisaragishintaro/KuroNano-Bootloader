@@ -36,7 +36,7 @@ int main(void)
 
     assert(!kuro_nordic_init_parse(NULL, sizeof(valid_application), &out));
     assert(!kuro_nordic_init_parse(valid_application, sizeof(valid_application), NULL));
-    assert(!kuro_nordic_init_parse(valid_application, 1025, &out));
+    assert(!kuro_nordic_init_parse(valid_application, 513, &out));
 
     /* Protobuf field zero is never valid. */
     memcpy(mutated, valid_application, sizeof(mutated));
