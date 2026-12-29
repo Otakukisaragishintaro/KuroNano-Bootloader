@@ -348,4 +348,5 @@ void kuro_nordic_sdfu_close(void)
     m_session_active = 0;
     m_tx_pending = 0;
     m_tx_length = 0;
+    m_activation_pending = 0;
 }
