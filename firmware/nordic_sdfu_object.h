@@ -1,0 +1,52 @@
+#ifndef KURO_NORDIC_SDFU_OBJECT_H
+#define KURO_NORDIC_SDFU_OBJECT_H
+
+#include "nordic_sdfu_wire.h"
+
+#define KURO_SDFU_OBJECT_COMMAND 1u
+#define KURO_SDFU_OBJECT_DATA 2u
+#define KURO_SDFU_COMMAND_MAX_SIZE 1024u
+
+typedef struct {
+    uint32_t max_size;
+    uint32_t offset;
+    uint32_t crc32;
+} kuro_sdfu_object_info_t;
+
+/* The backend owns persistent/flash state. Callbacks must be synchronous and
+ * must return false without committing partial state on failure. */
+typedef struct {
+    bool (*select)(void *context, uint8_t type, kuro_sdfu_object_info_t *info);
+    bool (*create)(void *context, uint8_t type, uint32_t size);
+    bool (*write)(void *context, uint8_t type, uint32_t offset,
+                  const uint8_t *data, size_t length);
+    bool (*execute)(void *context, uint8_t type, uint32_t size);
+    bool (*abort)(void *context, uint8_t type);
+    void *context;
+    uint32_t max_data_object_size;
+    uint16_t serial_mtu;
+} kuro_sdfu_backend_t;
+
+typedef struct {
+    kuro_sdfu_backend_t backend;
+    bool selected;
+    bool created;
+    uint8_t object_type;
+    uint32_t object_size;
+    uint32_t offset;
+    uint32_t crc_state;
+    uint16_t prn;
+    uint32_t write_count;
+} kuro_sdfu_object_session_t;
+
+void kuro_sdfu_object_session_init(kuro_sdfu_object_session_t *session,
+                                   const kuro_sdfu_backend_t *backend);
+void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *session);
+
+/* Process one decoded request. Returns response length; 0 means no response
+ * is required (successful Write) or arguments are invalid. */
+size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *session,
+                                const uint8_t *request, size_t request_length,
+                                uint8_t *response, size_t response_capacity);
+
+#endif
