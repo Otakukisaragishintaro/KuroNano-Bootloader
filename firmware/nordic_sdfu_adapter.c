@@ -18,7 +18,9 @@
 #define SDFU_DATA_OBJECT_SIZE 4096u
 #define SDFU_SERIAL_MTU 508u
 #define SDFU_WRITE_CAPACITY 512u
-#define SDFU_BOOTLOADER_LIMIT 0x9800u
+/* Match Adafruit's MBR-copy limit: BOOTLOADER_MBR_PARAMS_PAGE_ADDRESS - BOOTLOADER_REGION_START.
+ * This includes both the 38 KiB executable and the 2 KiB bootloaderConfig page. */
+#define SDFU_BOOTLOADER_LIMIT DFU_BL_IMAGE_MAX_SIZE
 
 static kuro_sdfu_object_session_t m_session;
 static uint8_t m_session_active;
