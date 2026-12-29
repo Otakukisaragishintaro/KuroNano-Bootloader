@@ -29,8 +29,10 @@ replace_once(
  * false leaves it to the original HCI packet decoder. */
 typedef bool (*hci_transport_raw_rx_handler_t)(const uint8_t *packet, uint32_t length);
 typedef void (*hci_transport_raw_tx_done_handler_t)(void);
+typedef void (*hci_transport_raw_tx_available_handler_t)(void);
 uint32_t hci_transport_raw_rx_handler_reg(hci_transport_raw_rx_handler_t handler);
 uint32_t hci_transport_raw_tx_done_handler_reg(hci_transport_raw_tx_done_handler_t handler);
+uint32_t hci_transport_raw_tx_available_handler_reg(hci_transport_raw_tx_available_handler_t handler);
 uint32_t hci_transport_raw_tx(const uint8_t *packet, uint32_t length);'''
 )
 replace_once(
@@ -39,6 +41,7 @@ replace_once(
     '''static uint8_t                         m_rx_ack_buffer[ACK_BUF_SIZE];/**< RX buffer big enough to hold an acknowledgement packet and which is taken in use upon receiving  HCI_SLIP_RX_OVERFLOW event. */
 static hci_transport_raw_rx_handler_t     m_raw_rx_handler;
 static hci_transport_raw_tx_done_handler_t m_raw_tx_done_handler;
+static hci_transport_raw_tx_available_handler_t m_raw_tx_available_handler;
 static bool                               m_raw_tx_active;'''
 )
 replace_once(
@@ -59,6 +62,8 @@ replace_once(
             else
             {
                 tx_sm_event_handle(TX_EVENT_SLIP_TX_DONE);
+                if (m_raw_tx_available_handler != NULL)
+                    m_raw_tx_available_handler();
             }
             break;
 
@@ -90,6 +95,12 @@ replace_once(
 uint32_t hci_transport_raw_tx_done_handler_reg(hci_transport_raw_tx_done_handler_t handler)
 {
     m_raw_tx_done_handler = handler;
+    return NRF_SUCCESS;
+}
+
+uint32_t hci_transport_raw_tx_available_handler_reg(hci_transport_raw_tx_available_handler_t handler)
+{
+    m_raw_tx_available_handler = handler;
     return NRF_SUCCESS;
 }
 
@@ -133,6 +144,7 @@ replace_once(
     m_transport_event_handle   = NULL;
     m_raw_rx_handler           = NULL;
     m_raw_tx_done_handler      = NULL;
+    m_raw_tx_available_handler = NULL;
     m_raw_tx_active            = false;
 
     err_code = hci_mem_pool_close();'''
@@ -144,8 +156,8 @@ replace_once(
                         tx_sm_event_handle(TX_EVENT_VALID_RX_ACK);''',
     '''                        m_tx_done_result_code = HCI_TRANSPORT_TX_DONE_SUCCESS;
                         tx_sm_event_handle(TX_EVENT_VALID_RX_ACK);
-                        if (m_raw_tx_done_handler != NULL)
-                            m_raw_tx_done_handler();'''
+                        if (m_raw_tx_available_handler != NULL)
+                            m_raw_tx_available_handler();'''
 )
 
 print("Added optional raw-SLIP hooks while retaining the existing HCI/SLIP reader and default HCI path.")
