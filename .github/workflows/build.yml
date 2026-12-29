@@ -91,10 +91,10 @@ jobs:
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
-          # Full HEX retains APPROTECT. The UF2 updater only accepts the bootloader UICR block;
-          # the new bootloader programs APPROTECT itself on first boot.
-          python3 scripts/prepare_uf2_hex.py kuro_nano_bootloader-0.11.0_s140_6.1.1.hex kuro_nano_bootloader-0.11.0_s140_6.1.1_uf2_source.hex
-          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1_uf2_source.hex
+          # Match the known-good pre-kuro?nano workflow: build UF2 from the
+          # unfinalized bootloader image. APPROTECT is enabled by the first-boot
+          # routine in the new bootloader; do not inject the extra UICR page here.
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 build/bootloader_mbr.hex
           python3 scripts/patch_uf2_board_id.py kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           python3 - <<'PY'
