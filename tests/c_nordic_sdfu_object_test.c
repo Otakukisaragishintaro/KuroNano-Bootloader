@@ -66,7 +66,7 @@ int main(void)
     const uint8_t mtu[] = {0x07};
 
     kuro_sdfu_object_session_init(&s, &backend);
-    assert(send(&s, select_data, sizeof(select_data), r) == 11);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
     assert(mock.creates == 1);
