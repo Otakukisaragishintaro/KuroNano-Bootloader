@@ -29,11 +29,13 @@ int main(void)
     assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x01, 0x00, 0x00}, 3));
 
     assert(kuro_sdfu_request_parse(protocol_version, sizeof(protocol_version), &r));
+    assert(r.opcode == KURO_SDFU_OP_PROTOCOL_VERSION && r.payload_length == 0);
     assert(kuro_sdfu_request_parse(get_hardware_version, sizeof(get_hardware_version), &r));
     assert(r.opcode == KURO_SDFU_OP_GET_HARDWARE_VERSION);
+    assert(kuro_sdfu_request_parse(get_mtu, sizeof(get_mtu), &r));
+    assert(r.opcode == KURO_SDFU_OP_GET_SERIAL_MTU);
     assert(kuro_sdfu_request_parse(get_firmware_version, sizeof(get_firmware_version), &r));
     assert(r.opcode == KURO_SDFU_OP_GET_FIRMWARE_VERSION && r.payload[0] == 0);
-    assert(r.opcode == KURO_SDFU_OP_PROTOCOL_VERSION && r.payload_length == 0);
     assert(kuro_sdfu_request_parse(set_prn, sizeof(set_prn), &r));
     assert(r.opcode == KURO_SDFU_OP_SET_PRN && r.payload_length == 2);
     assert(kuro_sdfu_read_u16_le(r.payload) == 16);
