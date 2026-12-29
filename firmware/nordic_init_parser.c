@@ -75,6 +75,32 @@ static bool parse_hash(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
     return have_type && have_hash && o->hash_type == 3;
 }
 
+static bool parse_boot_validation(const uint8_t *p, size_t n, uint8_t *type)
+{
+    reader_t r = {p, n, 0};
+    bool have_type = false, have_bytes = false;
+    uint32_t parsed_type = 0;
+    while (r.at < r.n) {
+        uint32_t f, v; uint8_t w; const uint8_t *b; size_t len;
+        if (!next_tag(&r, &f, &w)) return false;
+        if (f == 1) {
+            if (w != 0 || have_type || !read_varint(&r, &v) || v > 3) return false;
+            parsed_type = v;
+            have_type = true;
+        } else if (f == 2) {
+            if (w != 2 || have_bytes || !read_bytes(&r, &b, &len)) return false;
+            /* CRC/SHA generated validations carry no signature bytes. */
+            if (len != 0) return false;
+            have_bytes = true;
+        } else if (!skip_field(&r, w)) return false;
+    }
+    /* Require generated CRC validation. Do not silently ignore absent,
+       disabled, SHA-only, or ECDSA boot-chain validation modes. */
+    if (!have_type || !have_bytes || parsed_type != 1) return false;
+    *type = (uint8_t)parsed_type;
+    return true;
+}
+
 static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
 {
     reader_t r = {p, n, 0};
@@ -101,6 +127,12 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
             if (w != 2 || (seen & (1u << 7)) || !read_bytes(&r, &b, &len) ||
                 !parse_hash(b, len, o)) return false;
             seen |= (1u << 7);
+        } else if (f == 10) {
+            if (w != 2 || o->boot_validation_count >= KURO_NORDIC_MAX_BOOT_VALIDATION ||
+                !read_bytes(&r, &b, &len) ||
+                !parse_boot_validation(b, len,
+                    &o->boot_validation_type[o->boot_validation_count])) return false;
+            ++o->boot_validation_count;
         } else if (f == 1 || f == 2 || f == 4 || (f >= 5 && f <= 7) || f == 9) {
             uint16_t bit = (uint16_t)(1u << (f - 1));
             if (w != 0 || (seen & bit) || !read_varint(&r, &v)) return false;
@@ -120,10 +152,18 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
        sd_req is mandatory to avoid silently accepting an unconstrained SD. */
     if ((seen & 0x8Bu) != 0x8Bu || o->sd_req_count == 0) return false;
     switch (o->type) {
-    case KURO_FW_APPLICATION: return o->app_size > 0 && o->sd_size == 0 && o->bl_size == 0;
-    case KURO_FW_SOFTDEVICE: return o->sd_size > 0 && o->bl_size == 0 && o->app_size == 0;
-    case KURO_FW_BOOTLOADER: return o->bl_size > 0 && o->sd_size == 0 && o->app_size == 0;
-    case KURO_FW_SOFTDEVICE_BOOTLOADER: return o->sd_size > 0 && o->bl_size > 0 && o->app_size == 0;
+    case KURO_FW_APPLICATION:
+        return o->app_size > 0 && o->sd_size == 0 && o->bl_size == 0 &&
+               o->boot_validation_count == 1;
+    case KURO_FW_SOFTDEVICE:
+        return o->sd_size > 0 && o->bl_size == 0 && o->app_size == 0 &&
+               o->boot_validation_count == 1;
+    case KURO_FW_BOOTLOADER:
+        return o->bl_size > 0 && o->sd_size == 0 && o->app_size == 0 &&
+               o->boot_validation_count == 1;
+    case KURO_FW_SOFTDEVICE_BOOTLOADER:
+        return o->sd_size > 0 && o->bl_size > 0 && o->app_size == 0 &&
+               o->boot_validation_count == 2;
     default: return false;
     }
 }

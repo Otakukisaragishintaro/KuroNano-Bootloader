@@ -6,12 +6,13 @@
 #include <string.h>
 
 static const uint8_t valid_application[] = {
-    0x0A,0x3C, 0x08,0x01, 0x12,0x38,
+    0x0A,0x42, 0x08,0x01, 0x12,0x3E,
     0x08,0x01, 0x10,0x34, 0x1A,0x03,0x80,0x02,0x01,
     0x20,0x00, 0x28,0x00, 0x30,0x00, 0x38,0x80,0x20,
     0x42,0x24, 0x08,0x03, 0x12,0x20,
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0x52,0x04, 0x08,0x01, 0x12,0x00
 };
 
 int main(void)
@@ -25,6 +26,8 @@ int main(void)
     assert(out.hw_version == 52);
     assert(out.sd_req_count == 2 && out.sd_req[0] == 256 && out.sd_req[1] == 1);
     assert(out.hash_type == 3 && out.hash_length == KURO_NORDIC_SHA256_SIZE);
+    assert(out.boot_validation_count == 1);
+    assert(out.boot_validation_type[0] == 1);
 
     /* Every strict prefix is truncated and must be rejected. */
     for (size_t n = 0; n < sizeof(valid_application); ++n) {
@@ -54,6 +57,15 @@ int main(void)
         assert(!kuro_nordic_init_parse(overflow_varint,
                                        sizeof(overflow_varint), &out));
     }
+
+    /* Reject boot-validation modes the Adafruit backend cannot preserve. */
+    memcpy(mutated, valid_application, sizeof(mutated));
+    mutated[65] = 3; /* ECDSA boot validation */
+    assert(!kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
+
+    memcpy(mutated, valid_application, sizeof(mutated));
+    mutated[65] = 0; /* no boot validation */
+    assert(!kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
 
     /* Deterministic malformed-input smoke test. */
     for (unsigned seed = 0; seed < 256; ++seed) {
