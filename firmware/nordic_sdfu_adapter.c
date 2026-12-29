@@ -514,14 +514,11 @@ static void process_sdfu_packet(const uint8_t *packet, uint32_t length)
 
     if (set_prn)
     {
-        /* Set PRN is a transport setting, not an Abort/new DFU transaction.
-         * Preserve any selected or partially written object when the host
-         * refreshes its notification interval. */
-        if (!m_session_active)
-        {
-            session_init();
-            m_session_active = 1;
-        }
+        /* Set PRN starts/restarts the host transport session. Reset only the
+         * protocol bookkeeping; keep the backend's Execute-committed image
+         * offset/CRC so OpenDFU can Select and resume without Abort. */
+        session_init();
+        m_session_active = 1;
     }
     else if (!m_session_active)
     {
