@@ -110,6 +110,10 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         uint8_t type = req.payload[0];
         kuro_sdfu_object_info_t info;
         uint32_t max_size;
+        if (s->created) {
+            result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+            break;
+        }
         if (!valid_type(type) || s->backend.select == NULL ||
             !s->backend.select(s->backend.context, type, &info)) {
             result = KURO_SDFU_RESULT_OPERATION_FAILED;
@@ -193,12 +197,15 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->offset = 0;
             s->crc_state = 0xFFFFFFFFu;
             s->write_count = 0;
+            s->prn_pending = false;
         }
         break;
     case KURO_SDFU_OP_ABORT:
-        if (s->created && s->backend.abort != NULL &&
-            !s->backend.abort(s->backend.context, s->object_type))
+        if (s->created && (s->backend.abort == NULL ||
+            !s->backend.abort(s->backend.context, s->object_type))) {
             result = KURO_SDFU_RESULT_OPERATION_FAILED;
+            break;
+        }
         s->created = false;
         s->selected = false;
         s->object_size = 0;
