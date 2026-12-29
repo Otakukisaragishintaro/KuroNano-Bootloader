@@ -17,10 +17,15 @@ APPROTECT_UICR_START = 0x10001200
 APPROTECT_UICR_END = 0x10001300
 BOOT_UICR_BOOT_START = 0x10001014
 BOOT_UICR_MBR_PARAMS = 0x10001018
+APPROTECT_UICR_ADDRESS = 0x10001208
 
 
 def prepare_uf2_hex(input_path: str | Path, output_path: str | Path) -> None:
     image = IntelHex(str(input_path))
+
+    # Refuse to create an unprotected UF2 source from an unexpected HEX.
+    if image[APPROTECT_UICR_ADDRESS] != 0x00:
+        raise ValueError("full HEX does not contain the required APPROTECT=0x00 setting")
 
     # Keep the bootloader/MBR UICR block required by Adafruit's updater.
     for required in (BOOT_UICR_BOOT_START, BOOT_UICR_MBR_PARAMS):
