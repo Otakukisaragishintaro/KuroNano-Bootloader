@@ -73,6 +73,7 @@ void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
         (void)s->backend.abort(s->backend.context, s->object_type);
     s->selected = false;
     s->created = false;
+    s->execute_completed = false;
     s->object_type = 0;
     s->object_size = 0;
     s->object_end = 0;
@@ -180,6 +181,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         }
         s->selected = true;
         s->created = false;
+        s->execute_completed = (info.offset != 0u);
         s->object_type = type;
         s->object_size = 0;
         s->offset = info.offset;
@@ -221,6 +223,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
              * from the tail of a failed/partial Write sequence. */
             s->offset = s->committed_offset;
             s->crc_state = s->committed_crc_state;
+            s->execute_completed = false;
             s->created = true;
             s->object_size = size;
             s->object_end = s->committed_offset + size;
@@ -259,8 +262,14 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         payload_len = 8;
         break;
     case KURO_SDFU_OP_EXECUTE:
-        if (!s->created || s->offset != s->object_end ||
-            s->backend.execute == NULL) {
+        if (!s->created) {
+            /* OpenDFU deliberately re-sends Execute after reconnects and at
+             * exact object boundaries. A previously committed object makes
+             * that duplicate Execute an idempotent success. */
+            result = (s->selected && s->execute_completed)
+                   ? KURO_SDFU_RESULT_SUCCESS
+                   : KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        } else if (s->offset != s->object_end || s->backend.execute == NULL) {
             result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
         } else {
             uint8_t execute_result = s->backend.execute(
@@ -276,6 +285,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
                 s->committed_offset = s->offset;
                 s->committed_crc_state = s->crc_state;
                 s->created = false;
+                s->execute_completed = true;
                 s->object_size = 0;
                 s->object_end = 0;
             }
@@ -290,6 +300,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         }
         s->created = false;
         s->selected = false;
+        s->execute_completed = false;
         s->object_size = 0;
         s->object_end = 0;
         s->offset = 0;
