@@ -97,6 +97,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         break;
     case KURO_SDFU_OP_SET_PRN:
         s->prn = kuro_sdfu_read_u16_le(req.payload);
+        s->write_count = 0;
+        s->prn_pending = false;
         break;
     case KURO_SDFU_OP_GET_SERIAL_MTU:
         if (s->backend.serial_mtu == 0) result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
@@ -161,9 +163,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->created = true;
             s->object_size = size;
             s->object_end = s->offset + size;
-            /* Preserve selected offset and CRC for resumable transfers. */
-            s->write_count = 0;
-            s->prn_pending = false;
+            /* Preserve selected offset, cumulative CRC, and PRN interval
+             * across successive data objects. PRN counts Write packets, not
+             * object boundaries. */
         }
         break;
     }
@@ -198,8 +200,6 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->created = false;
             s->object_size = 0;
             s->object_end = 0;
-            s->write_count = 0;
-            s->prn_pending = false;
         }
         break;
     case KURO_SDFU_OP_ABORT:
