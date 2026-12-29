@@ -149,9 +149,11 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
             }
         } else if (!skip_field(&r, w)) return false;
     }
-    /* fw_version, hw_version, type and hash are mandatory for this target.
-       sd_req is mandatory to avoid silently accepting an unconstrained SD. */
-    if ((seen & 0x8Bu) != 0x8Bu || o->sd_req_count == 0) return false;
+    /* fw_version, hw_version, type and hash are mandatory. sd_req is
+       retained as package metadata but is deliberately not used to gate
+       OpenDFU writes: standalone SD/BL packages must remain flashable even
+       when the currently installed SoftDevice differs or is absent. */
+    if ((seen & 0x8Bu) != 0x8Bu) return false;
     switch (o->type) {
     case KURO_FW_APPLICATION:
         return o->app_size > 0 && o->sd_size == 0 && o->bl_size == 0 &&
