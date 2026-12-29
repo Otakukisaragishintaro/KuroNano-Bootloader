@@ -35,8 +35,8 @@ kuro?nano 保留原版 nice!nano 的 USB 接口、UF2 Board ID（`nRF52840-nicen
 
 GitHub Actions 构建产物包含：
 
-- `kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2`：用于 UF2 Bootloader 更新流程。
-- `kuro_nano_bootloader-0.11.0_s140_6.1.1.hex`：用于 SWD / 外部编程器完整刷写。
+- `kuro_nano_bootloader-1.0.0_s140_6.1.1.uf2`：用于 UF2 Bootloader 更新流程。
+- `kuro_nano_bootloader-1.0.0_s140_6.1.1.hex`：用于 SWD / 外部编程器完整刷写。
 
 HEX 与 UF2 来自同一次构建，但用途不同。不要把面向 Bootloader 自更新的 UF2 当作普通应用固件 UF2 使用。
 
