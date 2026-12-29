@@ -94,7 +94,11 @@ uint32_t dfu_init_nordic_prevalidate(uint32_t hw_version,
     (void)sd_req_count;
     if ((image_hash == NULL) || (image_length == 0))
         return NRF_ERROR_INVALID_PARAM;
-    if (hw_version != 52u) return NRF_ERROR_FORBIDDEN;
+    /* pc-nrfutil's documented default is 0xFFFFFFFF (any hardware).
+     * This bootloader is built only for nRF52840/nice!nano; retain the
+     * explicit 52 target check while accepting the official wildcard. */
+    if ((hw_version != 52u) && (hw_version != 0xFFFFFFFFu))
+        return NRF_ERROR_FORBIDDEN;
     memcpy(m_nordic_expected_hash, image_hash, sizeof(m_nordic_expected_hash));
     m_nordic_expected_image_length = image_length;
     m_nordic_init_pending = 1;
