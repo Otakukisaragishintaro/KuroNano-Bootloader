@@ -43,6 +43,8 @@ static volatile uint8_t m_rx_session_pending;
 static uint8_t m_command[SDFU_COMMAND_CAPACITY];
 static uint32_t m_command_size;
 static uint32_t m_command_received;
+static uint32_t m_command_committed_size;
+static uint32_t m_command_committed_crc32;
 static uint32_t m_total_image_size;
 static uint32_t m_data_offset;
 static uint32_t m_data_crc_state = 0xFFFFFFFFu;
@@ -129,8 +131,8 @@ static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t 
                      SDFU_COMMAND_CAPACITY : SDFU_DATA_OBJECT_SIZE;
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
-        info->offset = 0;
-        info->crc32 = 0;
+        info->offset = m_command_committed_size;
+        info->crc32 = m_command_committed_crc32;
     }
     else
     {
@@ -147,7 +149,9 @@ static bool backend_create(void *context, uint8_t type, uint32_t size)
     (void)context;
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
-        if ((size == 0u) || (size > sizeof(m_command))) return false;
+        if ((size == 0u) || (size > sizeof(m_command)) ||
+            (m_command_committed_size != 0u))
+            return false;
         m_command_size = size;
         m_command_received = 0;
         memset(m_command, 0, sizeof(m_command));
@@ -332,7 +336,18 @@ static uint8_t backend_execute(void *context, uint8_t type, uint32_t size)
     {
         if ((size != m_command_size) || (m_command_received != m_command_size))
             return KURO_SDFU_RESULT_INVALID_PARAMETER;
-        return start_from_command();
+        {
+            uint8_t result = start_from_command();
+            if (result == KURO_SDFU_RESULT_SUCCESS)
+            {
+                m_command_committed_size = m_command_received;
+                m_command_committed_crc32 =
+                    crc32_value_for_state(crc32_update(0xFFFFFFFFu,
+                                                       m_command,
+                                                       m_command_received));
+            }
+            return result;
+        }
     }
 
     if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started)
@@ -456,6 +471,8 @@ static bool backend_abort(void *context, uint8_t type)
     m_terminal_transfer_inflight = 0;
     m_command_size = 0;
     m_command_received = 0;
+    m_command_committed_size = 0;
+    m_command_committed_crc32 = 0;
     m_total_image_size = 0;
     m_data_offset = 0;
     m_data_crc_state = 0xFFFFFFFFu;
@@ -726,6 +743,8 @@ void kuro_nordic_sdfu_close(void)
     }
     m_command_size = 0;
     m_command_received = 0;
+    m_command_committed_size = 0;
+    m_command_committed_crc32 = 0;
     m_total_image_size = 0;
     m_data_offset = 0;
     m_data_crc_state = 0xFFFFFFFFu;
