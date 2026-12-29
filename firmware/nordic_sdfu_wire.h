@@ -35,7 +35,7 @@ typedef struct {
 } kuro_sdfu_request_t;
 
 /* Validates the complete decoded Nordic Serial DFU request grammar.
- * Write payloads must be non-empty and 32-bit word aligned.
+ * Write payloads must be non-empty; object-specific alignment is checked later.
  */
 /* Nordic Serial DFU may open the session with Protocol Version (0x00),
  * before Set PRN (0x02). Both are unambiguous one-/three-byte frames here. */
