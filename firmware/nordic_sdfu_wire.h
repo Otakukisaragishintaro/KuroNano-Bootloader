@@ -37,8 +37,8 @@ typedef struct {
 /* Validates the complete decoded Nordic Serial DFU request grammar.
  * Write payloads must be non-empty; object-specific alignment is checked later.
  */
-/* Nordic Serial DFU may open the session with Protocol Version (0x00),
- * before Set PRN (0x02). Both are unambiguous one-/three-byte frames here. */
+/* Nordic Programmer may query protocol/hardware/firmware information before
+ * configuring PRN. These short, fully-shaped requests cannot be HCI ACKs. */
 bool kuro_sdfu_is_session_start(const uint8_t *packet, size_t length);
 
 bool kuro_sdfu_request_parse(const uint8_t *packet, size_t length,
