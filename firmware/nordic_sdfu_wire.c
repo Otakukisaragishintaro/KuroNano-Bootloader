@@ -17,6 +17,7 @@ bool kuro_sdfu_request_parse(const uint8_t *packet, size_t length,
 
     switch (packet[0]) {
     case KURO_SDFU_OP_PROTOCOL_VERSION:
+    case KURO_SDFU_OP_GET_HARDWARE_VERSION:
     case KURO_SDFU_OP_CHECKSUM:
     case KURO_SDFU_OP_EXECUTE:
     case KURO_SDFU_OP_GET_SERIAL_MTU:
@@ -33,6 +34,7 @@ bool kuro_sdfu_request_parse(const uint8_t *packet, size_t length,
         expected = 2;
         break;
     case KURO_SDFU_OP_PING:
+    case KURO_SDFU_OP_GET_FIRMWARE_VERSION:
         expected = 2;
         break;
     case KURO_SDFU_OP_WRITE:
