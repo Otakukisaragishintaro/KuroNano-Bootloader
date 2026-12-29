@@ -99,7 +99,11 @@ int main(void)
        starts at the previous cumulative offset, without another Select. */
     assert(send(&s, create_data_2, sizeof(create_data_2), r) == 3);
     assert(send(&s, write_e, sizeof(write_e), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, write_f, sizeof(write_f), r) == 0);
+    /* PRN interval continues across Execute/Create object boundaries. */
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 24);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
     assert(kuro_sdfu_read_u32_le(r + 3) == 24);
     assert(kuro_sdfu_read_u32_le(r + 7) == 0x928E10A3u);
