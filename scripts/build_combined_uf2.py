@@ -108,6 +108,12 @@ def _validate_bootloader(blocks: list[bytearray]) -> None:
                     f"Bootloader UICR values must be 0x{BOOTLOADER_START:08X} "
                     f"and 0x{BOOTLOADER_END:08X}"
                 )
+        elif target + PAYLOAD_SIZE <= MBR_SIZE:
+            # The official 0.11.0 Bootloader UF2 includes MBR blocks when
+            # generated from a merged HEX. ghostfat.c accepts these blocks
+            # but deliberately skips writing them (targetAddr < USER_FLASH_START).
+            # Keep them in the package so blockNo/numBlocks accounting stays intact.
+            continue
         elif BOOTLOADER_START <= target and target + PAYLOAD_SIZE <= BOOTLOADER_END:
             has_bootloader_flash = True
         else:
