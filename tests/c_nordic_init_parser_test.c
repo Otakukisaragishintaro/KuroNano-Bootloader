@@ -48,7 +48,9 @@ static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
  * Application, SoftDevice, Bootloader and combined SD+BL independently. */
 static size_t build_component_packet(uint8_t *out, uint8_t type,
                                       uint32_t hw_version,
+                                      uint32_t fw_version,
                                       bool include_fw_version,
+                                      bool include_sd_req,
                                       uint8_t boot_validation_count)
 {
     uint8_t init[128], command[160], hash[40], digest[32] = {0}, validation[8];
@@ -64,8 +66,11 @@ static size_t build_component_packet(uint8_t *out, uint8_t type,
     v = put_bytes_field(validation, v, 2u, NULL, 0u);
 
     if (include_fw_version)
-        n = put_var_field(init, n, 1u, 1u);  /* fw_version (optional for APP/SD) */
-    n = put_var_field(init, n, 2u, hw_version); /* target or Nordic wildcard */
+        n = put_var_field(init, n, 1u, fw_version);
+    n = put_var_field(init, n, 2u, hw_version);
+    if (include_sd_req)
+        n = put_var_field(init, n, 3u, 0u); /* Programmer's no-SD app target. */
+ /* target or Nordic wildcard */
     n = put_var_field(init, n, 4u, type);
     if (sd_size) n = put_var_field(init, n, 5u, sd_size);
     if (bl_size) n = put_var_field(init, n, 6u, bl_size);
@@ -108,7 +113,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, true, (type == 3u ? 2u : 1u));
+        size_t packet_length = build_component_packet(packet, type, 52u, 1u, true, false, (type == 3u ? 2u : 1u));
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.sd_req_count == 0);
@@ -123,7 +128,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, true, 0u);
+        size_t packet_length = build_component_packet(packet, type, 52u, 1u, true, false, 0u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.boot_validation_count == 0);
@@ -135,7 +140,7 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type, 52u, false, 0u);
+        size_t packet_length = build_component_packet(packet, type, 52u, 1u, false, false, 0u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.fw_version == 0u);
     }
@@ -151,9 +156,25 @@ int main(void)
     {
         uint8_t packet[256];
         size_t packet_length = build_component_packet(
-            packet, KURO_FW_SOFTDEVICE_BOOTLOADER, 52u, true, 1u);
+            packet, KURO_FW_SOFTDEVICE_BOOTLOADER, 52u, 1u, true, false, 1u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.boot_validation_count == 1u);
+    }
+
+    /* Match the current pc-nrfconnect-programmer application INIT shape:
+       fw_version=0xFFFFFFFF, hw_version=52, sd_req=[0], SHA256, isDebug=true,
+       and no BootValidation field (the current shared schema omits it). */
+    {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(
+            packet, KURO_FW_APPLICATION, 52u, 0xFFFFFFFFu, true, true, 0u);
+        assert(kuro_nordic_init_parse(packet, packet_length, &out));
+        assert(out.type == KURO_FW_APPLICATION);
+        assert(out.fw_version == 0xFFFFFFFFu);
+        assert(out.hw_version == 52u);
+        assert(out.sd_req_count == 1u && out.sd_req[0] == 0u);
+        assert(out.is_debug);
+        assert(out.boot_validation_count == 0u);
     }
 
     /* pc-nrfutil defaults hw_version to 0xFFFFFFFF, meaning any hardware.
@@ -161,7 +182,7 @@ int main(void)
     {
         uint8_t packet[256];
         size_t packet_length = build_component_packet(packet, KURO_FW_APPLICATION,
-                                                       0xFFFFFFFFu, true, 1u);
+                                                       0xFFFFFFFFu, 1u, true, false, 1u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.hw_version == 0xFFFFFFFFu);
     }
