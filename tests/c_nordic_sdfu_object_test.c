@@ -7,6 +7,7 @@ typedef struct {
     uint8_t bytes[64];
     uint32_t size;
     uint32_t offset;
+    uint32_t object_start;
     unsigned creates, writes, executes, aborts;
 } mock_t;
 
@@ -22,7 +23,7 @@ static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
 static bool mock_create(void *ctx, uint8_t type, uint32_t size)
 {
     mock_t *m = ctx; (void)type;
-    m->size = size; m->offset = 0; ++m->creates; return true;
+    m->size = size; m->object_start = m->offset; ++m->creates; return true;
 }
 static bool mock_write(void *ctx, uint8_t type, uint32_t offset,
                        const uint8_t *data, size_t length)
@@ -35,7 +36,7 @@ static bool mock_write(void *ctx, uint8_t type, uint32_t offset,
 static bool mock_execute(void *ctx, uint8_t type, uint32_t size)
 {
     mock_t *m = ctx; (void)type;
-    if (size != m->size || m->offset != size) return false;
+    if (size != m->size || m->offset - m->object_start != size) return false;
     ++m->executes; return true;
 }
 static bool mock_abort(void *ctx, uint8_t type)
@@ -68,6 +69,9 @@ int main(void)
     const uint8_t mtu[] = {0x07};
     const uint8_t set_prn[] = {0x02, 2, 0};
     const uint8_t abort_cmd[] = {0x0C};
+    const uint8_t create_data_2[] = {0x01, 2, 8, 0, 0, 0};
+    const uint8_t write_e[] = {0x08, 17, 18, 19, 20};
+    const uint8_t write_f[] = {0x08, 21, 22, 23, 24};
 
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
@@ -91,6 +95,16 @@ int main(void)
     assert(kuro_sdfu_read_u32_le(r + 7) == 0x094C80F1u);
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 1);
+    /* A Nordic data object remains selected after Execute. The next object
+       starts at the previous cumulative offset, without another Select. */
+    assert(send(&s, create_data_2, sizeof(create_data_2), r) == 3);
+    assert(send(&s, write_e, sizeof(write_e), r) == 0);
+    assert(send(&s, write_f, sizeof(write_f), r) == 0);
+    assert(send(&s, checksum, sizeof(checksum), r) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 24);
+    assert(kuro_sdfu_read_u32_le(r + 7) == 0x928E10A3u);
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(mock.executes == 2);
     assert(send(&s, mtu, sizeof(mtu), r) == 5);
     assert(kuro_sdfu_read_u16_le(r + 3) == 128);
 
