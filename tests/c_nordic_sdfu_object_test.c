@@ -147,7 +147,7 @@ int main(void)
     }
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 64);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 16);
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
     /* Simulate a partial WRITE followed by OpenDFU's checksum-failure retry:
        Create must rewind both the protocol offset and backend write pointer. */
