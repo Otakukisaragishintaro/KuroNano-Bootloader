@@ -398,13 +398,18 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 
 void kuro_nordic_sdfu_tx_done(void)
 {
-    /* SLIP completion means the bytes entered the CDC FIFO, not that USB IN
-     * completed. Flush the terminal Execute/error response and wait for the
-     * TinyUSB CDC completion callback before activating or resetting. */
+    /* SLIP completion means the complete frame is in the CDC FIFO, not that
+     * USB IN has started. TinyUSB only auto-flushes a full 64-byte FS packet,
+     * while Nordic info/object replies are commonly shorter. Explicitly flush
+     * every completed response or the host will wait forever on small replies. */
     if (m_activation_pending || m_reset_pending)
     {
         m_terminal_response_queued = 1;
         m_terminal_transfer_inflight = (tud_cdc_n_write_flush(0) != 0);
+    }
+    else
+    {
+        (void)tud_cdc_n_write_flush(0);
     }
     tx_done();
 }
