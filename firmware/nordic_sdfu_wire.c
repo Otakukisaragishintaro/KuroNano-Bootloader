@@ -36,7 +36,7 @@ bool kuro_sdfu_request_parse(const uint8_t *packet, size_t length,
         expected = 2;
         break;
     case KURO_SDFU_OP_WRITE:
-        if (length < 5 || ((length - 1u) & 3u) != 0) return false;
+        if (length < 2) return false;
         expected = length;
         break;
     default:
