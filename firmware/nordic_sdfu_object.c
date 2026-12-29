@@ -175,7 +175,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         max_size = type == KURO_SDFU_OBJECT_COMMAND
                  ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
         if (info.max_size != 0 && info.max_size < max_size) max_size = info.max_size;
-        if (max_size == 0 || (info.offset & 3u) != 0) {
+        if (max_size == 0 ||
+            (type == KURO_SDFU_OBJECT_DATA && (info.offset & 3u) != 0u)) {
             result = KURO_SDFU_RESULT_OPERATION_FAILED;
             break;
         }
