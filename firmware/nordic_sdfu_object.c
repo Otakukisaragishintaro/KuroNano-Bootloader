@@ -156,11 +156,15 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         uint8_t type = req.payload[0];
         kuro_sdfu_object_info_t info;
         uint32_t max_size;
+        if (!valid_type(type)) {
+            result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
+            break;
+        }
         if (s->created) {
             result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
             break;
         }
-        if (!valid_type(type) || s->backend.select == NULL ||
+        if (s->backend.select == NULL ||
             !s->backend.select(s->backend.context, type, &info)) {
             result = KURO_SDFU_RESULT_OPERATION_FAILED;
             break;
