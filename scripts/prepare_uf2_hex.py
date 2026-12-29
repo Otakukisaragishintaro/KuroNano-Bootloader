@@ -42,12 +42,12 @@ def prepare_uf2_hex(input_path: str | Path, output_path: str | Path) -> None:
             )
 
     # UF2 updater will set APPROTECT during the new bootloader's first boot.
-    for address in list(image.addresses()):
-        if APPROTECT_UICR_START <= address < APPROTECT_UICR_END:
+    for address in range(APPROTECT_UICR_START, APPROTECT_UICR_END):
+        if address in image:
             del image[address]
 
-    if any(APPROTECT_UICR_START <= address < APPROTECT_UICR_END
-           for address in image.addresses()):
+    if any(address in image
+           for address in range(APPROTECT_UICR_START, APPROTECT_UICR_END)):
         raise RuntimeError("unsupported APPROTECT UICR page remains in UF2 source")
 
     image.write_hex_file(str(output_path), byte_count=16)
