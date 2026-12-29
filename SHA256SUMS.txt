@@ -1,2 +1,0 @@
-9f63e4c0aa5e6136b3b7d4d3f9579e46ce354c4e8c6cd30ed2001b18fc46e79b  nice_nano_bootloader-0.11.0_s140_6.1.1.hex
-635c2e16cccc2ac4f142672eeff791c550536a54ce4fd2cf37d37df72b36ab21  nice_nano_bootloader-0.11.0_s140_6.1.1.uf2
