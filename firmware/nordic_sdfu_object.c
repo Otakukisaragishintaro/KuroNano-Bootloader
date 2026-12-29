@@ -185,6 +185,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         }
         s->selected = true;
         s->created = false;
+        /* OpenDFU starts a fresh PRN counter for each payload-object write. */
+        s->write_count = 0;
+        s->prn_pending = false;
         s->execute_completed = (info.offset != 0u);
         s->resume_pending = (type == KURO_SDFU_OBJECT_DATA &&
                              info.offset != 0u && info.remaining_size != 0u);
