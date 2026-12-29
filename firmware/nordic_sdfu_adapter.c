@@ -275,29 +275,51 @@ static bool backend_hardware_version(void *context, uint8_t payload[20])
 {
     (void)context;
     if (payload == NULL) return false;
+
+    /* Nordic's hardware response order is Part, Variant, ROM size,
+     * ROM page size, then RAM size. */
     kuro_sdfu_write_u32_le(payload, NRF_FICR->INFO.PART);
     kuro_sdfu_write_u32_le(payload + 4, NRF_FICR->INFO.VARIANT);
     kuro_sdfu_write_u32_le(payload + 8, NRF_FICR->INFO.FLASH * 1024u);
-    kuro_sdfu_write_u32_le(payload + 12, NRF_FICR->INFO.RAM * 1024u);
-    kuro_sdfu_write_u32_le(payload + 16, NRF_FICR->CODEPAGESIZE);
+    kuro_sdfu_write_u32_le(payload + 12, NRF_FICR->CODEPAGESIZE);
+    kuro_sdfu_write_u32_le(payload + 16, NRF_FICR->INFO.RAM * 1024u);
     return true;
 }
 
 static bool backend_firmware_version(void *context, uint8_t index, uint8_t payload[13])
 {
     const bootloader_settings_t *settings = NULL;
+    bool softdevice_present;
+    uint8_t application_index;
     (void)context;
     if (payload == NULL) return false;
+
     memset(payload, 0, 13);
-    payload[0] = 0xFFu; /* No reportable firmware entry at this index. */
-    if (index != 0u) return true;
+    payload[0] = 0xFFu; /* NRF_DFU_FIRMWARE_TYPE_UNKNOWN. */
+    softdevice_present = is_sd_existed();
+    application_index = softdevice_present ? 2u : 1u;
+
+    if (softdevice_present && index == 1u)
+    {
+        payload[0] = 0u; /* NRF_DFU_FIRMWARE_TYPE_SOFTDEVICE. */
+        kuro_sdfu_write_u32_le(payload + 1, SD_VERSION_GET(MBR_SIZE));
+        kuro_sdfu_write_u32_le(payload + 5, MBR_SIZE);
+        kuro_sdfu_write_u32_le(payload + 9, SD_SIZE_GET(MBR_SIZE));
+        return true;
+    }
+
+    /* This legacy settings structure does not retain the bootloader version.
+     * Nordic image 0 is therefore reported as UNKNOWN rather than mislabelled
+     * as the application. The application is image 2 with an SD, otherwise 1. */
+    if (index != application_index)
+        return true;
 
     bootloader_util_settings_get(&settings);
     if ((settings != NULL) && (settings->bank_0 == BANK_VALID_APP) &&
         (settings->bank_0_size != 0u))
     {
-        payload[0] = 1u; /* Application */
-        kuro_sdfu_write_u32_le(payload + 1, 0u); /* Legacy settings do not store app version. */
+        payload[0] = 1u; /* NRF_DFU_FIRMWARE_TYPE_APPLICATION. */
+        kuro_sdfu_write_u32_le(payload + 1, 0u); /* Legacy settings omit app version. */
         kuro_sdfu_write_u32_le(payload + 5, DFU_BANK_0_REGION_START);
         kuro_sdfu_write_u32_le(payload + 9, settings->bank_0_size);
     }
