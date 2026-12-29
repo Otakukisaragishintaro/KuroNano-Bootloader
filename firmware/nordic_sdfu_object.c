@@ -220,12 +220,18 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         break;
     }
     case KURO_SDFU_OP_WRITE:
-        if (!s->created || req.payload_length == 0 ||
-            s->offset > s->object_end || req.payload_length > s->object_end - s->offset ||
+        /* Reject protocol/object-state errors explicitly. Do not ask the
+         * backend for a stale write result when its callback was never run. */
+        if (!s->created)
+            return fail(req.opcode, KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED, out, cap);
+        if (req.payload_length == 0 || s->offset > s->object_end ||
+            req.payload_length > s->object_end - s->offset ||
             (s->object_type == KURO_SDFU_OBJECT_DATA &&
-             (((s->offset & 3u) != 0) || ((req.payload_length & 3u) != 0))) ||
-            s->backend.write == NULL ||
-            !s->backend.write(s->backend.context, s->object_type, s->offset,
+             (((s->offset & 3u) != 0) || ((req.payload_length & 3u) != 0))))
+            return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
+        if (s->backend.write == NULL)
+            return fail(req.opcode, KURO_SDFU_RESULT_OPERATION_FAILED, out, cap);
+        if (!s->backend.write(s->backend.context, s->object_type, s->offset,
                               req.payload, req.payload_length)) {
             uint8_t write_result = (s->backend.write_failure_result != NULL)
                 ? s->backend.write_failure_result(s->backend.context)
