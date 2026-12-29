@@ -112,7 +112,7 @@ uint32_t dfu_nordic_init_complete(void)
  * OpenDFU treats NRF_ERROR_INVALID_LENGTH as the normal result for a
  * non-final image packet; the object protocol itself reports WRITE success
  * unless the underlying native handler returns a real error. */
-uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length)
+uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
 {'''
 )
 replace_once(
