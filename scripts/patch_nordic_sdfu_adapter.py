@@ -102,12 +102,17 @@ uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data
         (data_length > (m_image_size - m_data_received)))
         return NRF_ERROR_DATA_SIZE;
 
+    /* Keep the same peer-activity timeout and data-completion callback
+     * semantics as dfu_data_pkt_handle(). The callback is part of the legacy
+     * bank module contract even though Nordic SDFU does not wait on it. */
     err_code = dfu_timer_restart();
     if (err_code != NRF_SUCCESS)
         return err_code;
 
     flash_nrf5x_write(DFU_BANK_0_REGION_START + m_data_received,
                       p_data, data_length, false);
+    pstorage_callback_handler(mp_storage_handle_active, PSTORAGE_STORE_OP_CODE,
+                               NRF_SUCCESS, (uint8_t *)p_data, data_length);
     m_data_received += data_length;
     return NRF_SUCCESS;
 }
