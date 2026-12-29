@@ -169,10 +169,10 @@ uint32_t dfu_init_prevalidate(uint8_t * p_init_data, uint32_t init_data_len, uin
  * packages can block USB long enough for nrfutil's SLIP read to time out. */
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
-    ```    m_functions.prepare(m_image_size);
+    '''    m_functions.prepare(m_image_size);
 
-    return NRF_SUCCESS;```,
-    ```#ifdef NORDIC_SDFU_SHA256
+    return NRF_SUCCESS;''',
+    '''#ifdef NORDIC_SDFU_SHA256
     if (dfu_init_nordic_pending())
     {
         /* Match the active storage handle used by the legacy single-bank path.
@@ -185,7 +185,7 @@ replace_once(
 
     m_functions.prepare(m_image_size);
 
-    return NRF_SUCCESS;```
+    return NRF_SUCCESS;'''
 )
 
 /* Nordic Create Data Object owns page preparation. nRF52840's 4 KiB page
@@ -195,11 +195,11 @@ replace_once(
  * the new object. */
 replace_once(
     "firmware/nordic_sdfu_adapter.c",
-    ```    if ((page_size == 0u) ||
+    '''    if ((page_size == 0u) ||
         (((size % page_size) != 0u) && (size != remaining)))
         return false;
-    return true;```,
-    ```    if ((page_size == 0u) ||
+    return true;''',
+    '''    if ((page_size == 0u) ||
         (((size % page_size) != 0u) && (size != remaining)))
         return false;
 
@@ -207,7 +207,7 @@ replace_once(
      * only the pages covered by this Nordic object. */
     flash_nrf5x_flush(false);
     flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_offset, size);
-    return true;```
+    return true;'''
 )
 
 # Reuse the existing single-bank state machine's normal transition to RX_DATA_PKT.
