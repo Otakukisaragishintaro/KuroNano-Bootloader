@@ -43,6 +43,19 @@ static bool mock_abort(void *ctx, uint8_t type)
 {
     mock_t *m = ctx; (void)type; ++m->aborts; return true;
 }
+static bool mock_hardware_version(void *ctx, uint8_t payload[20])
+{
+    (void)ctx;
+    for (unsigned i = 0; i < 20; ++i) payload[i] = (uint8_t)(i + 1u);
+    return true;
+}
+static bool mock_firmware_version(void *ctx, uint8_t index, uint8_t payload[13])
+{
+    (void)ctx;
+    memset(payload, 0, 13);
+    payload[0] = (index == 0u) ? 1u : 0xFFu;
+    return true;
+}
 static size_t send(kuro_sdfu_object_session_t *s, const uint8_t *p, size_t n,
                    uint8_t *r)
 {
@@ -53,7 +66,9 @@ int main(void)
     mock_t mock = {0};
     kuro_sdfu_backend_t backend = {
         .select = mock_select, .create = mock_create, .write = mock_write,
-        .execute = mock_execute, .abort = mock_abort, .context = &mock,
+        .execute = mock_execute, .abort = mock_abort,
+        .get_hardware_version = mock_hardware_version,
+        .get_firmware_version = mock_firmware_version, .context = &mock,
         .max_data_object_size = 64, .serial_mtu = 128
     };
     kuro_sdfu_object_session_t s;
@@ -71,6 +86,8 @@ int main(void)
     const uint8_t set_prn[] = {0x02, 2, 0};
     const uint8_t abort_cmd[] = {0x0C};
     const uint8_t protocol_version[] = {0x00};
+    const uint8_t hardware_version[] = {0x0A};
+    const uint8_t firmware_version[] = {0x0B, 0};
     const uint8_t create_data_2[] = {0x01, 2, 8, 0, 0, 0};
     const uint8_t write_e[] = {0x08, 17, 18, 19, 20};
     const uint8_t write_f[] = {0x08, 21, 22, 23, 24};
@@ -78,6 +95,10 @@ int main(void)
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, protocol_version, sizeof(protocol_version), r) == 4);
     assert(r[0] == 0x60 && r[1] == 0x00 && r[2] == 0x01 && r[3] == 0x01);
+    assert(send(&s, hardware_version, sizeof(hardware_version), r) == 23);
+    assert(r[0] == 0x60 && r[1] == 0x0A && r[2] == 0x01 && r[3] == 1 && r[22] == 20);
+    assert(send(&s, firmware_version, sizeof(firmware_version), r) == 16);
+    assert(r[0] == 0x60 && r[1] == 0x0B && r[2] == 0x01 && r[3] == 1);
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
