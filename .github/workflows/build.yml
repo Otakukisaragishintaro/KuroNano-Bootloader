@@ -65,7 +65,7 @@ jobs:
           cd ..
       - name: Configure and build
         run: |
-          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DNORDIC_SDFU_SHA256=ON -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT -DCMAKE_EXE_LINKER_FLAGS=-Wl,-Map=bootloader.map
+          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DNORDIC_SDFU_SHA256=ON "-DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT -flto" "-DCMAKE_EXE_LINKER_FLAGS=-flto -Wl,-Map=bootloader.map"
           cmake --build build --parallel 2
       - name: Audit bootloader FLASH size
         run: |
