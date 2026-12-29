@@ -175,7 +175,7 @@ replace_once(
 #ifdef NORDIC_SDFU_SHA256
     if (dfu_init_nordic_pending())
     {
-        if (IMAGE_WRITE_IN_PROGRESS() || (m_dfu_state != DFU_STATE_RDY))
+        if (IMAGE_WRITE_IN_PROGRESS() || (m_dfu_state != DFU_STATE_RX_INIT_PKT))
         {
             return NRF_ERROR_INVALID_STATE;
         }
