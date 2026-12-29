@@ -39,6 +39,10 @@
 3. 首次切换或跨 Bootloader 版本更新前，仔细阅读 [刷写指南](docs/FLASHING.md)。
 4. 双向更新兼容是本版本的设计目标；实体设备测试完成前，建议保留 SWD 恢复方案。
 
+## UF2 联合打包器
+
+Windows 图形化打包工具的使用说明见 [KuroNano UF2 联合打包器](docs/UF2_PACKAGER.md)，可将 APP-only UF2 与 Bootloader-only UF2 合并为 FULL UF2；工具不执行设备刷写。
+
 ## 构建与开发
 
 - [开发基准与构建说明](docs/DEVELOPMENT.md)
