@@ -16,6 +16,29 @@ def replace_once(path: str, old: str, new: str) -> None:
     p.write_text(source.replace(old, new, 1), encoding="utf-8")
 
 replace_once(
+    "lib/sdk/components/libraries/hci/hci_slip.h",
+    '''uint32_t hci_slip_write(const uint8_t * p_buffer, uint32_t length);''',
+    '''uint32_t hci_slip_write(const uint8_t * p_buffer, uint32_t length);
+/* Resume a partially queued USB CDC SLIP frame after the previous IN transfer completes. */
+void hci_slip_tx_continue(void);'''
+)
+replace_once(
+    "lib/sdk/components/libraries/hci/hci_slip.c",
+    '''uint32_t hci_slip_rx_buffer_register(uint8_t * p_buffer, uint32_t length)
+{''',
+    '''void hci_slip_tx_continue(void)
+{
+#ifdef NRF_USBD
+    if (m_current_state == SLIP_TRANSMITTING)
+        transmit_buffer();
+#endif
+}
+
+uint32_t hci_slip_rx_buffer_register(uint8_t * p_buffer, uint32_t length)
+{'''
+)
+
+replace_once(
     "lib/sdk/components/libraries/hci/hci_transport.h",
     '#include <stdint.h>\n#include "nrf_error.h"',
     '#include <stdint.h>\n#include <stdbool.h>\n#include "nrf_error.h"'
