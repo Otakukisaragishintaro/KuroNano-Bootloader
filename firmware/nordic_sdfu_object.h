@@ -20,7 +20,8 @@ typedef struct {
     bool (*create)(void *context, uint8_t type, uint32_t size);
     bool (*write)(void *context, uint8_t type, uint32_t offset,
                   const uint8_t *data, size_t length);
-    bool (*execute)(void *context, uint8_t type, uint32_t size);
+    /* Return a Nordic DFU result code; SUCCESS is 0x01. */
+    uint8_t (*execute)(void *context, uint8_t type, uint32_t size);
     bool (*abort)(void *context, uint8_t type);
     bool (*get_hardware_version)(void *context, uint8_t payload[20]);
     bool (*get_firmware_version)(void *context, uint8_t index, uint8_t payload[13]);
