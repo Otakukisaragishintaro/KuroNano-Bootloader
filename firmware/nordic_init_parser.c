@@ -154,21 +154,42 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
        OpenDFU writes: standalone SD/BL packages must remain flashable even
        when the currently installed SoftDevice differs or is absent. */
     if ((seen & 0x8Bu) != 0x8Bu) return false;
+    uint8_t expected_boot_validation_count;
     switch (o->type) {
     case KURO_FW_APPLICATION:
-        return o->app_size > 0 && o->sd_size == 0 && o->bl_size == 0 &&
-               o->boot_validation_count == 1;
+        if (!(o->app_size > 0 && o->sd_size == 0 && o->bl_size == 0))
+            return false;
+        expected_boot_validation_count = 1;
+        break;
     case KURO_FW_SOFTDEVICE:
-        return o->sd_size > 0 && o->bl_size == 0 && o->app_size == 0 &&
-               o->boot_validation_count == 1;
+        if (!(o->sd_size > 0 && o->bl_size == 0 && o->app_size == 0))
+            return false;
+        expected_boot_validation_count = 1;
+        break;
     case KURO_FW_BOOTLOADER:
-        return o->bl_size > 0 && o->sd_size == 0 && o->app_size == 0 &&
-               o->boot_validation_count == 1;
+        if (!(o->bl_size > 0 && o->sd_size == 0 && o->app_size == 0))
+            return false;
+        expected_boot_validation_count = 1;
+        break;
     case KURO_FW_SOFTDEVICE_BOOTLOADER:
-        return o->sd_size > 0 && o->bl_size > 0 && o->app_size == 0 &&
-               o->boot_validation_count == 2;
-    default: return false;
+        if (!(o->sd_size > 0 && o->bl_size > 0 && o->app_size == 0))
+            return false;
+        expected_boot_validation_count = 2;
+        break;
+    default:
+        return false;
     }
+
+    /*
+     * Nordic SDK Open Bootloader (including the SDK 15.3 open_bootloader
+     * dfu-cc.proto) predates the BootValidation field and does not send it.
+     * Newer packages may include generated-CRC BootValidation records;
+     * parse_boot_validation() still validates those strictly when present.
+     * Accept either the legacy no-field form or the complete modern form,
+     * but never a partial set for SD+BL.
+     */
+    return (o->boot_validation_count == 0) ||
+           (o->boot_validation_count == expected_boot_validation_count);
 }
 
 static bool parse_command(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
