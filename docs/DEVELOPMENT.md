@@ -22,6 +22,7 @@
 | `scripts/enable_approtect_runtime.py` | 配置 APPROTECT 首次启动保护 |
 | `scripts/disable_bootloader_board_id_check.py` | 只禁用 Bootloader 镜像的 Board-ID / VID:PID 相等性拒绝检查 |
 | `scripts/finalize_hex.py` | 完成 HEX 输出与 UICR 保护配置 |
+| `scripts/build_combined_uf2.py` | 将独立 APP UF2 与 Bootloader UF2 合成为一个全局 block 序列的 FULL UF2 |
 
 ## 安全与兼容性不变量
 
@@ -54,3 +55,20 @@ CI 会检查隐藏槽、原始 FAT/UF2 起始簇公式、根目录过滤条件�
 - 以本基准作为后续开发起点，不再从早期试验分支或过时构建脚本继续叠加。
 - 新功能以独立、可审查的提交加入；每个稳定版本使用单独 tag 和 Release。
 - 不通过删除 Git 历史来清理试验过程；历史保留用于追溯，过时的 Actions workflow 与 artifacts 应单独清理。
+
+
+## APP + Bootloader 联合 UF2
+
+联合包使用上游 0.11.0 的同一份 `WriteState`：所有 APP 与 Bootloader 数据块必须共享同一个 `numBlocks`，并将 `blockNo` 重新编号为连续的全局序号。打包器按 APP 在前、Bootloader 在后的顺序合并，保留每个块原有 Family ID。这样 Bootloader 只会在最后一个联合数据块收到后进入 MBR COPY_BL 流程。
+
+生成方式（需要一份 APP-only UF2 和一份 Bootloader-only UF2）：
+
+```bash
+python3 scripts/build_combined_uf2.py KuroNano_APP.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 -o KuroNano_FULL.uf2
+```
+
+打包器接受 KuroNano APP Family ID `0x239A00B3` 或 nRF52840 Family ID `0xADA52840`，以及 Bootloader Family ID `0xD663823C`。它会验证 UF2 魔数、每个输入包的完整 block 序列、地址对齐、Family ID、Bootloader UICR 地址和全局 block 数量。
+
+**关键安全约束：** nRF52840 当前 Bootloader staging 区为 `0xE0000–0xEA000`。上游先把新 Bootloader 暂存到这段应用 Flash，再由 MBR COPY_BL 激活；因此 APP 镜像不得写入该区。打包器遇到任何 APP block 与该暂存区重叠都会拒绝生成 FULL UF2。联合更新不是掉电原子事务：传输中断时不要断电或拔线；若更新未完成，应按恢复流程重新刷写。
+
+CI 使用合成 UF2 覆盖联合 block 编号、Family ID 保留、UICR 校验和 staging 区冲突拒绝。实际设备刷写仍需在 KuroNano 实机上验证。当前构建工作流只构建 Bootloader；要生成可用的 `KuroNano_FULL.uf2`，还必须提供与此 Bootloader 地址布局兼容的 APP-only UF2。
