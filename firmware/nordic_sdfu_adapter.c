@@ -13,7 +13,7 @@
 
 #define SDFU_COMMAND_CAPACITY 512u
 #define SDFU_DATA_OBJECT_SIZE 4096u
-#define SDFU_SERIAL_MTU 512u
+#define SDFU_SERIAL_MTU 508u
 #define SDFU_WRITE_CAPACITY 512u
 #define SDFU_BOOTLOADER_LIMIT 0x9800u
 
@@ -129,7 +129,7 @@ static bool backend_write(void *context, uint8_t type, uint32_t offset,
                           const uint8_t *data, size_t length)
 {
     (void)context;
-    if ((data == NULL) || (length == 0) || ((length & 3u) != 0))
+    if ((data == NULL) || (length == 0))
         return false;
 
     if (type == KURO_SDFU_OBJECT_COMMAND)
@@ -143,7 +143,7 @@ static bool backend_write(void *context, uint8_t type, uint32_t offset,
     }
 
     if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started ||
-        (offset != m_data_offset) || (length > sizeof(m_write_buffer)) ||
+        ((length & 3u) != 0) || (offset != m_data_offset) || (length > sizeof(m_write_buffer)) ||
         (m_data_offset > m_total_image_size) ||
         (length > (m_total_image_size - m_data_offset)))
         return false;
