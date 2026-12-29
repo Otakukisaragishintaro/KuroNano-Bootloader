@@ -38,11 +38,18 @@ typedef struct {
     uint32_t crc_state;
     uint16_t prn;
     uint32_t write_count;
+    bool prn_pending;
 } kuro_sdfu_object_session_t;
 
 void kuro_sdfu_object_session_init(kuro_sdfu_object_session_t *session,
                                    const kuro_sdfu_backend_t *backend);
 void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *session);
+
+/* Build an unsolicited Checksum notification when the configured PRN interval
+ * has been reached. Returns 0 when no notification is pending. */
+size_t kuro_sdfu_object_take_prn_response(kuro_sdfu_object_session_t *session,
+                                          uint8_t *response,
+                                          size_t response_capacity);
 
 /* Process one decoded request. Returns response length; 0 means no response
  * is required (successful Write) or arguments are invalid. */
