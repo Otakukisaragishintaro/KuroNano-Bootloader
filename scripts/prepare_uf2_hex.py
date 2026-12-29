@@ -28,10 +28,18 @@ def prepare_uf2_hex(input_path: str | Path, output_path: str | Path) -> None:
     if image[APPROTECT_UICR_WORD] != 0x00:
         raise ValueError("full HEX must retain UICR.APPROTECT=0x00")
 
-    # Preserve the UICR data required by Adafruit's UF2 bootloader updater.
-    for required in (BOOT_UICR_BOOT_START, BOOT_UICR_MBR_PARAMS):
-        if required not in image:
-            raise ValueError(f"required bootloader UICR address 0x{required:08X} is missing")
+    # Preserve and verify the exact UICR values required by Adafruit's updater.
+    expected_uicr = {
+        BOOT_UICR_BOOT_START: 0x000F4000,
+        BOOT_UICR_MBR_PARAMS: 0x000FE000,
+    }
+    for address, expected in expected_uicr.items():
+        actual = int.from_bytes(bytes(image[address + i] for i in range(4)), "little")
+        if actual != expected:
+            raise ValueError(
+                f"UICR value at 0x{address:08X} is 0x{actual:08X}; "
+                f"expected 0x{expected:08X}"
+            )
 
     # UF2 updater will set APPROTECT during the new bootloader's first boot.
     for address in list(image.addresses()):
