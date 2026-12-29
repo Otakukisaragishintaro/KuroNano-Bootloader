@@ -292,7 +292,7 @@ static uint8_t start_from_command(void)
     /* Nordic INIT was fully parsed and prevalidated above. The start handler
      * prepares the staging area and leaves Adafruit DFU in RDY; transition
      * explicitly to RX_DATA_PKT without using the legacy INIT buffer. */
-    result = dfu_nordic_init_complete();
+    result = dfu_init_pkt_complete();
     if (result != NRF_SUCCESS)
     {
         /* Do not reset before the Execute error response reaches the host. */
