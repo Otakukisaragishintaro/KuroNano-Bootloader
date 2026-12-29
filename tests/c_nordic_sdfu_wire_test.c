@@ -13,7 +13,15 @@ int main(void)
     const uint8_t write_ok[] = {0x08, 1, 2, 3, 4};
     const uint8_t write_bad[] = {0x08, 1, 2, 3};
     const uint8_t ping[] = {0x09, 0x7A};
+    const uint8_t protocol_version[] = {0x00};
 
+    assert(kuro_sdfu_is_session_start(protocol_version, sizeof(protocol_version)));
+    assert(kuro_sdfu_is_session_start(set_prn, sizeof(set_prn)));
+    assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x00, 0x01}, 2));
+    assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x01, 0x00, 0x00}, 3));
+
+    assert(kuro_sdfu_request_parse(protocol_version, sizeof(protocol_version), &r));
+    assert(r.opcode == KURO_SDFU_OP_PROTOCOL_VERSION && r.payload_length == 0);
     assert(kuro_sdfu_request_parse(set_prn, sizeof(set_prn), &r));
     assert(r.opcode == KURO_SDFU_OP_SET_PRN && r.payload_length == 2);
     assert(kuro_sdfu_read_u16_le(r.payload) == 16);
