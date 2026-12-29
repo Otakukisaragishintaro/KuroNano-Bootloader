@@ -72,7 +72,10 @@ replace_once(
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu.h",
     '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
-    '''/* Nordic SDFU wrapper around the native Adafruit/Nordic data handler. */
+    '''/* Rewind the native byte counter when OpenDFU recreates an uncommitted object. */
+uint32_t dfu_nordic_data_rewind(uint32_t offset);
+
+/* Nordic SDFU wrapper around the native Adafruit/Nordic data handler. */
 uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length);
 
 uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);'''
@@ -82,7 +85,22 @@ replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
     '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
 {''',
-    '''/* Route Nordic object writes through the native DFU data handler. Nordic
+    '''/* OpenDFU may recreate an object after a failed PRN/explicit checksum.
+ * Restore the native DFU byte counter to the last Execute-committed offset
+ * before the adapter erases and rewrites that object's flash pages. */
+uint32_t dfu_nordic_data_rewind(uint32_t offset)
+{
+    if (m_dfu_state != DFU_STATE_RX_DATA_PKT)
+        return NRF_ERROR_INVALID_STATE;
+    if (((offset & 3u) != 0u) || (offset > m_data_received) ||
+        (offset > m_image_size))
+        return NRF_ERROR_INVALID_PARAM;
+
+    m_data_received = offset;
+    return NRF_SUCCESS;
+}
+
+/* Route Nordic object writes through the native DFU data handler. Nordic
  * OpenDFU treats NRF_ERROR_INVALID_LENGTH as the normal result for a
  * non-final image packet; the object protocol itself reports WRITE success
  * unless the underlying native handler returns a real error. */
