@@ -186,6 +186,16 @@ replace_once(
 #endif'''
 )
 
+# The upstream header uses stdint but not stdbool; our adapter API exposes bool.
+replace_once(
+    "lib/sdk11/components/libraries/bootloader_dfu/dfu_init.h",
+    '''#include <stdint.h>
+#include "nrf.h"''',
+    '''#include <stdint.h>
+#include <stdbool.h>
+#include "nrf.h"'''
+)
+
 # Expose a narrow API to the Nordic transport adapter.
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_init.h",
