@@ -57,6 +57,8 @@ jobs:
           python3 scripts_enable_approtect_runtime.py
           cp ../scripts/patch_board_identity.py ./scripts_patch_board_identity.py
           python3 scripts_patch_board_identity.py
+          cp ../scripts/patch_uf2_transition_compat.py ./scripts_patch_uf2_transition_compat.py
+          python3 scripts_patch_uf2_transition_compat.py
           cp ../scripts/enable_nordic_sha256.py ./scripts_enable_nordic_sha256.py
           python3 scripts_enable_nordic_sha256.py
           cp ../scripts/patch_nordic_sdfu_transport.py ./scripts_patch_nordic_sdfu_transport.py
@@ -89,7 +91,7 @@ jobs:
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
-          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 build/bootloader_mbr.hex
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           python3 - <<'PY'
           from pathlib import Path
@@ -101,7 +103,13 @@ jobs:
           assert all(struct.unpack_from("<I", b, 0)[0] == 0x0A324655 for b in blocks)
           assert all(struct.unpack_from("<I", b, 508)[0] == 0x0AB16F30 for b in blocks)
           assert all(struct.unpack_from("<I", b, 28)[0] == 0xD663823C for b in blocks)
-          print(f"Validated {len(blocks)} kuro?nano bootloader-update UF2 blocks")
+          payload = b"".join(
+              b[32:32 + struct.unpack_from("<I", b, 16)[0]] for b in blocks
+          )
+          # The stock nice!nano bootloader accepts only its legacy board ID
+          # during the first transition to the Nordic Programmer USB identity.
+          assert struct.pack("<I", 0x239A00B3) in payload, "legacy nice!nano transition ID missing"
+          print(f"Validated {len(blocks)} kuro?nano bootloader-update UF2 blocks (legacy transition ID present)")
           PY
       - name: Upload HEX and UF2 artifacts
         uses: actions/upload-artifact@v4
