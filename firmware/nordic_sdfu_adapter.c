@@ -170,15 +170,13 @@ static bool backend_write(void *context, uint8_t type, uint32_t offset,
         return false;
 
     memcpy(m_write_buffer, data, length);
-    dfu_update_packet_t packet;
-    packet.packet_type = DATA_PACKET;
-    packet.params.data_packet.packet_length = (uint32_t)(length / 4u);
-    packet.params.data_packet.p_data_packet = m_write_buffer;
 
-    uint32_t result = dfu_data_pkt_handle(&packet);
-    if ((result != NRF_SUCCESS) &&
-        !((result == NRF_ERROR_INVALID_LENGTH) &&
-          ((m_data_offset + length) < m_total_image_size)))
+    /* Nordic SDFU owns object boundaries and checksum/PRN state. Do not route
+     * its writes through Adafruit's legacy packet API: that API reports
+     * NRF_ERROR_INVALID_LENGTH for every successful non-final image chunk.
+     * This narrow bridge writes through the existing page cache while keeping
+     * the legacy image validator's received-byte counter synchronized. */
+    if (dfu_nordic_data_write(offset, m_write_buffer, (uint32_t)length) != NRF_SUCCESS)
         return false;
 
     m_data_crc_state = crc32_update(m_data_crc_state, data, (uint32_t)length);
