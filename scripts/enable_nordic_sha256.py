@@ -188,35 +188,10 @@ replace_once(
     return NRF_SUCCESS;'''
 )
 
-# Nordic Create Data Object owns page preparation. nRF52840's 4 KiB page
-# matches the negotiated 4 KiB DATA object size, so each Create erases only
-# the page that will immediately receive that object. Flush any stale cached
-# page first (e.g. after Abort), then erase the target page before buffering
-# the new object.
-replace_once(
-    "firmware/nordic_sdfu_adapter.c",
-    '''    if ((page_size == 0u) ||
-        /* OpenDFU's last-committed offset is page aligned. Refuse to let
-         * flash_nrf5x_erase() round an unexpected offset down and erase
-         * bytes belonging to a previously committed DATA object. */
-        ((m_data_offset % page_size) != 0u) ||
-        (((size % page_size) != 0u) && (size != remaining)))
-        return false;
-    return true;''',
-    '''    if ((page_size == 0u) ||
-        /* OpenDFU's last-committed offset is page aligned. Refuse to let
-         * flash_nrf5x_erase() round an unexpected offset down and erase
-         * bytes belonging to a previously committed DATA object. */
-        ((m_data_offset % page_size) != 0u) ||
-        (((size % page_size) != 0u) && (size != remaining)))
-        return false;
-
-    /* Keep the legacy flash cache coherent across Abort/retry, then prepare
-     * only the pages covered by this Nordic object. */
-    flash_nrf5x_flush(false);
-    flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_offset, size);
-    return true;'''
-)
+# Page preparation and retry rollback are implemented directly by
+# firmware/nordic_sdfu_adapter.c. Do not patch that file here: this script runs
+# after it is copied into the upstream tree, and a second erase path would
+# duplicate or conflict with the committed-offset rewind logic.
 
 # Reuse the existing single-bank state machine's normal transition to RX_DATA_PKT.
 replace_once(
