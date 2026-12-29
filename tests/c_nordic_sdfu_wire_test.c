@@ -22,6 +22,7 @@ int main(void)
     assert(kuro_sdfu_is_session_start(set_prn, sizeof(set_prn)));
     assert(kuro_sdfu_is_session_start(get_hardware_version, sizeof(get_hardware_version)));
     assert(kuro_sdfu_is_session_start(get_firmware_version, sizeof(get_firmware_version)));
+    assert(kuro_sdfu_is_session_start(ping, sizeof(ping)));
     assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x00, 0x01}, 2));
     assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x01, 0x00, 0x00}, 3));
 
