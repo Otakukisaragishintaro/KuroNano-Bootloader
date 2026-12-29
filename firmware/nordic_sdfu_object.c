@@ -213,9 +213,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->created = true;
             s->object_size = size;
             s->object_end = s->offset + size;
-            /* Preserve selected offset, cumulative CRC, and PRN interval
-             * across successive data objects. PRN counts Write packets, not
-             * object boundaries. */
+            /* Preserve the selected data offset and cumulative image CRC
+             * across successive data objects. The PRN interval was reset
+             * above to match Nordic's serial transport. */
         }
         break;
     }
