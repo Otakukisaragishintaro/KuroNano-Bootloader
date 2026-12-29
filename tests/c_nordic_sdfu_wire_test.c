@@ -16,11 +16,13 @@ int main(void)
     const uint8_t ping[] = {0x09, 0x7A};
     const uint8_t protocol_version[] = {0x00};
     const uint8_t get_hardware_version[] = {0x0A};
+    const uint8_t get_mtu[] = {0x07};
     const uint8_t get_firmware_version[] = {0x0B, 0};
 
     assert(kuro_sdfu_is_session_start(protocol_version, sizeof(protocol_version)));
     assert(kuro_sdfu_is_session_start(set_prn, sizeof(set_prn)));
     assert(kuro_sdfu_is_session_start(get_hardware_version, sizeof(get_hardware_version)));
+    assert(kuro_sdfu_is_session_start(get_mtu, sizeof(get_mtu)));
     assert(kuro_sdfu_is_session_start(get_firmware_version, sizeof(get_firmware_version)));
     assert(kuro_sdfu_is_session_start(ping, sizeof(ping)));
     assert(!kuro_sdfu_is_session_start((const uint8_t[]){0x00, 0x01}, 2));
