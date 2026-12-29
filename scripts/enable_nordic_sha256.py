@@ -164,6 +164,52 @@ void dfu_init_nordic_reset(void);
 uint32_t dfu_init_prevalidate(uint8_t * p_init_data, uint32_t init_data_len, uint8_t image_type);'''
 )
 
+/* Nordic SDFU prepares flash one DATA object at a time. Do not run
+ * Adafruit's synchronous whole-image erase here: large SoftDevice/Bootloader
+ * packages can block USB long enough for nrfutil's SLIP read to time out. */
+replace_once(
+    "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
+    ```    m_functions.prepare(m_image_size);
+
+    return NRF_SUCCESS;```,
+    ```#ifdef NORDIC_SDFU_SHA256
+    if (dfu_init_nordic_pending())
+    {
+        /* Match the active storage handle used by the legacy single-bank path.
+         * Individual Nordic DATA objects are erased in backend_create(). */
+        mp_storage_handle_active = &m_storage_handle_app;
+        m_dfu_state = DFU_STATE_RDY;
+        return NRF_SUCCESS;
+    }
+#endif
+
+    m_functions.prepare(m_image_size);
+
+    return NRF_SUCCESS;```
+)
+
+/* Nordic Create Data Object owns page preparation. nRF52840's 4 KiB page
+ * matches the negotiated 4 KiB DATA object size, so each Create erases only
+ * the page that will immediately receive that object. Flush any stale cached
+ * page first (e.g. after Abort), then erase the target page before buffering
+ * the new object. */
+replace_once(
+    "firmware/nordic_sdfu_adapter.c",
+    ```    if ((page_size == 0u) ||
+        (((size % page_size) != 0u) && (size != remaining)))
+        return false;
+    return true;```,
+    ```    if ((page_size == 0u) ||
+        (((size % page_size) != 0u) && (size != remaining)))
+        return false;
+
+    /* Keep the legacy flash cache coherent across Abort/retry, then prepare
+     * only the pages covered by this Nordic object. */
+    flash_nrf5x_flush(false);
+    flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_offset, size);
+    return true;```
+)
+
 # Reuse the existing single-bank state machine's normal transition to RX_DATA_PKT.
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
