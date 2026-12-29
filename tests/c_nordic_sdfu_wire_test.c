@@ -11,7 +11,8 @@ int main(void)
     const uint8_t create[] = {0x01, 0x02, 0x00, 0x10, 0x00, 0x00};
     const uint8_t select[] = {0x06, 0x01};
     const uint8_t write_ok[] = {0x08, 1, 2, 3, 4};
-    const uint8_t write_bad[] = {0x08, 1, 2, 3};
+    const uint8_t write_unaligned[] = {0x08, 1, 2, 3};
+    const uint8_t write_empty[] = {0x08};
     const uint8_t ping[] = {0x09, 0x7A};
     const uint8_t protocol_version[] = {0x00};
 
@@ -30,7 +31,11 @@ int main(void)
     assert(kuro_sdfu_read_u32_le(r.payload + 1) == 4096);
     assert(kuro_sdfu_request_parse(select, sizeof(select), &r));
     assert(kuro_sdfu_request_parse(write_ok, sizeof(write_ok), &r));
-    assert(!kuro_sdfu_request_parse(write_bad, sizeof(write_bad), &r));
+    /* Wire grammar permits byte-sized command-object writes. The object
+       layer applies 4-byte alignment only to firmware data objects. */
+    assert(kuro_sdfu_request_parse(write_unaligned, sizeof(write_unaligned), &r));
+    assert(r.payload_length == 3);
+    assert(!kuro_sdfu_request_parse(write_empty, sizeof(write_empty), &r));
     assert(kuro_sdfu_request_parse(ping, sizeof(ping), &r));
     assert(!kuro_sdfu_request_parse((const uint8_t[]){0x02,0x01}, 2, &r));
     assert(!kuro_sdfu_request_parse((const uint8_t[]){0x01,0x03,0,0,0,0}, 6, &r));
