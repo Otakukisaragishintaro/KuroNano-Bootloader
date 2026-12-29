@@ -60,6 +60,7 @@ int main(void)
     uint8_t r[32];
     const uint8_t select_data[] = {0x06, 2};
     const uint8_t create_data[] = {0x01, 2, 16, 0, 0, 0};
+    const uint8_t write_unaligned_data[] = {0x08, 1, 2, 3};
     const uint8_t write_a[] = {0x08, 1, 2, 3, 4};
     const uint8_t write_b[] = {0x08, 5, 6, 7, 8};
     const uint8_t write_c[] = {0x08, 9, 10, 11, 12};
@@ -82,6 +83,10 @@ int main(void)
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
     assert(mock.creates == 1);
+    /* Firmware data remains word-aligned even though command objects do not. */
+    assert(send(&s, write_unaligned_data, sizeof(write_unaligned_data), r) == 3);
+    assert(r[2] == KURO_SDFU_RESULT_OPERATION_FAILED);
+    assert(mock.writes == 0);
     assert(send(&s, write_a, sizeof(write_a), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, write_b, sizeof(write_b), r) == 0);
@@ -127,5 +132,20 @@ int main(void)
     assert(send(&s, abort_cmd, sizeof(abort_cmd), r) == 0);
     assert(mock.aborts == 2);
     kuro_sdfu_object_session_reset(&s);
+
+    /* Init/command objects are protobuf byte streams and need not be word-sized. */
+    memset(&mock, 0, sizeof(mock));
+    kuro_sdfu_object_session_init(&s, &backend);
+    {
+        const uint8_t select_command[] = {0x06, 1};
+        const uint8_t create_command[] = {0x01, 1, 3, 0, 0, 0};
+        const uint8_t write_command[] = {0x08, 0xAA, 0xBB, 0xCC};
+        assert(send(&s, select_command, sizeof(select_command), r) == 15);
+        assert(send(&s, create_command, sizeof(create_command), r) == 3);
+        assert(send(&s, write_command, sizeof(write_command), r) == 0);
+        assert(mock.writes == 1 && mock.offset == 3);
+        assert(send(&s, execute, sizeof(execute), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+    }
     return 0;
 }
