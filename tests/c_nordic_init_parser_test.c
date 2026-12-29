@@ -29,6 +29,13 @@ int main(void)
     assert(out.boot_validation_count == 1);
     assert(out.boot_validation_type[0] == 1);
 
+    /* A package targeting another SoftDevice must still parse in OpenDFU;
+       the installed SoftDevice is not a component-selection gate. */
+    memcpy(mutated, valid_application, sizeof(mutated));
+    mutated[14] = 0x7F; /* Replace one requested SoftDevice FWID. */
+    assert(kuro_nordic_init_parse(mutated, sizeof(mutated), &out));
+    assert(out.sd_req_count == 2 && out.sd_req[1] == 127);
+
     /* Every strict prefix is truncated and must be rejected. */
     for (size_t n = 0; n < sizeof(valid_application); ++n) {
         assert(!kuro_nordic_init_parse(valid_application, n, &out));
