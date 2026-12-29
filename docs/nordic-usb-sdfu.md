@@ -191,3 +191,12 @@ The host-side interoperability reference confirms the initial command sequence: 
 Added `firmware/nordic_sdfu_wire.[ch]` and `tests/c_nordic_sdfu_wire_test.c`. The C module validates complete decoded request lengths and component type selectors, exposes little-endian helpers, and builds bounded Nordic response frames. It recognizes the Nordic opcodes used by the serial transport (protocol version, Create, Set PRN, Checksum, Execute, Select, Get MTU, Write, Ping, Abort). Write requests are rejected unless their data portion is non-empty and word-aligned.
 
 The strict C test is now part of the ARM build workflow's host-test stage. This is deliberately only a wire codec: it does not yet implement object lifecycle, CRC accumulation, flash writes, init-packet-to-Adafruit-DFU adaptation, asynchronous completion, response transmission, or HCI coexistence. No claim of Nordic Programmer compatibility should be made until those layers are integrated and tested on hardware.
+
+
+## Stateful object protocol milestone (host-tested, not yet connected to USB/flash)
+
+Added `firmware/nordic_sdfu_object.[ch]`. This layer consumes already-decoded Nordic requests and models the object lifecycle independently of the transport. It handles protocol-version, PRN configuration, serial-MTU query, Ping, Select Object, Create Object, Write, Checksum, Execute, and Abort. It enforces command-object and configured data-object limits, exact object completion before Execute, 32-bit aligned writes, bounded offset arithmetic, and incremental Nordic CRC-32. Select responses include the complete maximum-size / cumulative-offset / CRC tuple, and the CRC state resumes from the backend's committed prefix.
+
+Flash persistence remains behind explicit synchronous backend callbacks (`select/create/write/execute/abort`). The module does not allocate a firmware-sized RAM buffer and does not itself modify flash. The callback contract requires failed writes not to leave partially committed data. CI compiles this module with strict warnings and exercises object creation, chunked writes, checksum, execute, MTU, and invalid transitions.
+
+This is still not a usable Programmer firmware: the callbacks are not yet connected to Adafruit's asynchronous DFU engine; Nordic init-packet parsing and SHA-256 verification are not yet wired into command-object execution; PRN notifications, the shared SLIP RX dispatcher, and the HCI/Nordic TX arbiter remain outstanding. No bootloader compatibility or flashable artifact claim should be made at this stage.
