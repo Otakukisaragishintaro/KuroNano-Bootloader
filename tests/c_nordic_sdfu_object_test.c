@@ -20,6 +20,7 @@ static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
     info->max_size = 64;
     info->offset = m->committed_offset;
     info->crc32 = 0;
+    info->remaining_size = (uint32_t)sizeof(m->bytes) - m->committed_offset;
     return true;
 }
 static bool mock_create(void *ctx, uint8_t type, uint32_t size)
@@ -177,6 +178,18 @@ int main(void)
     assert(kuro_sdfu_read_u32_le(r + 7) == 0x582A244Cu);
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 2);
+
+    /* Reconnect at an Execute-committed boundary. OpenDFU re-selects the
+       object, sends an idempotent Execute, then resumes with Write directly. */
+    kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
+    assert(kuro_sdfu_read_u32_le(r + 7) == 28);
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+    assert(send(&s, write_a, sizeof(write_a), r) == 0);
+    assert(s.created && s.object_size == 36 && s.offset == 32);
+    assert(mock.offset == 32 && mock.creates == 4);
+
     assert(send(&s, mtu, sizeof(mtu), r) == 5);
     assert(kuro_sdfu_read_u16_le(r + 3) == 128);
 
