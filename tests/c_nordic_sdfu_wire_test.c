@@ -51,8 +51,10 @@ int main(void)
     assert(!kuro_sdfu_request_parse(write_empty, sizeof(write_empty), &r));
     assert(kuro_sdfu_request_parse(ping, sizeof(ping), &r));
     assert(!kuro_sdfu_request_parse((const uint8_t[]){0x02,0x01}, 2, &r));
-    assert(!kuro_sdfu_request_parse((const uint8_t[]){0x01,0x03,0,0,0,0}, 6, &r));
-    assert(!kuro_sdfu_request_parse((const uint8_t[]){0x06,0x03}, 2, &r));
+    assert(kuro_sdfu_request_parse((const uint8_t[]){0x01,0x03,0,0,0,0}, 6, &r));
+    assert(r.opcode == KURO_SDFU_OP_CREATE_OBJECT && r.payload[0] == 3);
+    assert(kuro_sdfu_request_parse((const uint8_t[]){0x06,0x03}, 2, &r));
+    assert(r.opcode == KURO_SDFU_OP_SELECT_OBJECT && r.payload[0] == 3);
     assert(!kuro_sdfu_request_parse((const uint8_t[]){0x08}, 1, &r));
     assert(!kuro_sdfu_request_parse(NULL, 1, &r));
     assert(!kuro_sdfu_request_parse(set_prn, sizeof(set_prn), NULL));
