@@ -71,4 +71,4 @@ python3 scripts/build_combined_uf2.py KuroNano_APP.uf2 kuro_nano_bootloader-0.11
 
 **关键安全约束：** nRF52840 当前 Bootloader staging 区为 `0xE0000–0xEA000`。上游先把新 Bootloader 暂存到这段应用 Flash，再由 MBR COPY_BL 激活；因此 APP 镜像不得写入该区。打包器遇到任何 APP block 与该暂存区重叠都会拒绝生成 FULL UF2。联合更新不是掉电原子事务：传输中断时不要断电或拔线；若更新未完成，应按恢复流程重新刷写。
 
-CI 使用合成 UF2 覆盖联合 block 编号、Family ID 保留、UICR 校验和 staging 区冲突拒绝。实际设备刷写仍需在 KuroNano 实机上验证。当前构建工作流只构建 Bootloader；要生成可用的 `KuroNano_FULL.uf2`，还必须提供与此 Bootloader 地址布局兼容的 APP-only UF2。
+CI 使用合成 UF2 覆盖联合 block 编号、Family ID 保留、UICR 校验、MBR 块保留以及 staging 区冲突拒绝。官方 0.11.0 Bootloader UF2 可能包含目标地址低于 `0x1000` 的 MBR 数据块；打包器必须保留这些块以维持全局 block 计数，但 Bootloader 接收端会按上游逻辑跳过其写入。实际设备刷写仍需在 KuroNano 实机上验证。当前构建工作流只构建 Bootloader；要生成可用的 `KuroNano_FULL.uf2`，还必须提供与此 Bootloader 地址布局兼容的 APP-only UF2。
