@@ -49,10 +49,12 @@ jobs:
           python3 scripts_enable_approtect_runtime.py
           cp ../scripts/patch_board_identity.py ./scripts_patch_board_identity.py
           python3 scripts_patch_board_identity.py
+          cp ../scripts/enable_nordic_sha256.py ./scripts_enable_nordic_sha256.py
+          python3 scripts_enable_nordic_sha256.py
           cd ..
       - name: Configure and build
         run: |
-          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT -DCMAKE_EXE_LINKER_FLAGS=-Wl,-Map=bootloader.map
+          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DNORDIC_SDFU_SHA256=ON -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT -DCMAKE_EXE_LINKER_FLAGS=-Wl,-Map=bootloader.map
           cmake --build build --parallel 2
       - name: Audit bootloader FLASH size
         run: |
