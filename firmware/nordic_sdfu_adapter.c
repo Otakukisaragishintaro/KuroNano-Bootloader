@@ -225,9 +225,19 @@ static bool backend_execute(void *context, uint8_t type, uint32_t size)
     if (m_data_offset == m_total_image_size)
     {
         if (dfu_image_validate() != NRF_SUCCESS)
+        {
+            /* A failed SHA-256 check leaves the legacy DFU state machine in
+             * VALIDATE; force its normal recovery path instead of wedging it. */
+            dfu_reset();
+            m_update_started = 0;
             return false;
+        }
         if (dfu_image_activate() != NRF_SUCCESS)
+        {
+            dfu_reset();
+            m_update_started = 0;
             return false;
+        }
         m_update_started = 0;
     }
     return true;
