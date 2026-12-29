@@ -87,14 +87,15 @@ int main(void)
     const uint8_t checksum[] = {0x03};
     const uint8_t execute[] = {0x04};
     const uint8_t mtu[] = {0x07};
-    const uint8_t set_prn[] = {0x02, 2, 0};
+    const uint8_t set_prn[] = {0x02, 3, 0};
     const uint8_t abort_cmd[] = {0x0C};
     const uint8_t protocol_version[] = {0x00};
     const uint8_t hardware_version[] = {0x0A};
     const uint8_t firmware_version[] = {0x0B, 0};
-    const uint8_t create_data_2[] = {0x01, 2, 8, 0, 0, 0};
+    const uint8_t create_data_2[] = {0x01, 2, 12, 0, 0, 0};
     const uint8_t write_e[] = {0x08, 17, 18, 19, 20};
     const uint8_t write_f[] = {0x08, 21, 22, 23, 24};
+    const uint8_t write_g[] = {0x08, 25, 26, 27, 28};
 
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, protocol_version, sizeof(protocol_version), r) == 4);
@@ -131,13 +132,12 @@ int main(void)
     assert(send(&s, write_a, sizeof(write_a), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, write_b, sizeof(write_b), r) == 0);
-    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 8);
-    assert(send(&s, write_c, sizeof(write_c), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
-    assert(send(&s, write_d, sizeof(write_d), r) == 0);
+    assert(send(&s, write_c, sizeof(write_c), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 16);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 12);
+    assert(send(&s, write_d, sizeof(write_d), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(mock.writes == 4);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
     assert(kuro_sdfu_read_u32_le(r + 3) == 16);
@@ -150,12 +150,15 @@ int main(void)
     assert(send(&s, write_e, sizeof(write_e), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, write_f, sizeof(write_f), r) == 0);
-    /* PRN interval continues across Execute/Create object boundaries. */
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
+    assert(send(&s, write_g, sizeof(write_g), r) == 0);
+    /* Nordic resets PRN count at Create Object; the next receipt is after
+       three writes in this object, not two due to a leftover prior count. */
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 24);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 28);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 24);
-    assert(kuro_sdfu_read_u32_le(r + 7) == 0x928E10A3u);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 28);
+    assert(kuro_sdfu_read_u32_le(r + 7) == 0x582A244Cu);
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 2);
     assert(send(&s, mtu, sizeof(mtu), r) == 5);

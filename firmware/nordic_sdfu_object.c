@@ -194,6 +194,11 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
     case KURO_SDFU_OP_CREATE_OBJECT: {
         uint8_t type = req.payload[0];
         uint32_t size = kuro_sdfu_read_u32_le(req.payload + 1);
+        /* Nordic resets the receipt-notification interval for every
+         * Create Object request, including the first write of a new data
+         * object. This is transport state, not a continuous image counter. */
+        s->write_count = 0;
+        s->prn_pending = false;
         uint32_t limit = type == KURO_SDFU_OBJECT_COMMAND
                        ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
         if (!valid_type(type)) {

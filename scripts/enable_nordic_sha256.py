@@ -185,6 +185,9 @@ replace_once(
         if (IMAGE_WRITE_IN_PROGRESS() || (m_dfu_state != DFU_STATE_RDY))
             return NRF_ERROR_INVALID_STATE;
 
+        /* Each Nordic INIT starts a fresh image stream. Keep the legacy
+         * byte counter synchronized with the adapter's zero data offset. */
+        m_data_received = 0;
         dfu_init_nordic_start_complete();
         m_init_packet_length = 0;
         m_dfu_state = DFU_STATE_RX_DATA_PKT;

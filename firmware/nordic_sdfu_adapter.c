@@ -13,6 +13,7 @@
 #include "nrf_error.h"
 #include "nrf.h"
 #include "bootloader_settings.h"
+#include "flash_nrf5x.h"
 
 #define SDFU_COMMAND_CAPACITY 512u
 #define SDFU_DATA_OBJECT_SIZE 4096u
@@ -117,17 +118,32 @@ static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t 
 
 static bool backend_create(void *context, uint8_t type, uint32_t size)
 {
+    uint32_t remaining;
+    uint32_t page_size;
     (void)context;
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
-        if (size > sizeof(m_command)) return false;
+        if ((size == 0u) || (size > sizeof(m_command))) return false;
         m_command_size = size;
         m_command_received = 0;
         memset(m_command, 0, sizeof(m_command));
         return true;
     }
-    return (type == KURO_SDFU_OBJECT_DATA) && m_update_started &&
-           (size <= SDFU_DATA_OBJECT_SIZE);
+
+    /* Match Nordic OpenDFU's data-object constraints: non-empty, bounded by
+     * DATA_OBJECT_MAX_SIZE, inside the declared firmware image, and page
+     * aligned unless this is the final object. */
+    if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started ||
+        (size == 0u) || (size > SDFU_DATA_OBJECT_SIZE) ||
+        (m_data_offset > m_total_image_size))
+        return false;
+    remaining = m_total_image_size - m_data_offset;
+    if (size > remaining) return false;
+    page_size = NRF_FICR->CODEPAGESIZE;
+    if ((page_size == 0u) ||
+        (((size % page_size) != 0u) && (size != remaining)))
+        return false;
+    return true;
 }
 
 static bool backend_write(void *context, uint8_t type, uint32_t offset,
@@ -250,6 +266,11 @@ static uint8_t backend_execute(void *context, uint8_t type, uint32_t size)
 
     if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started)
         return KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+
+    /* Nordic OpenDFU waits for pending flash writes before acknowledging
+     * Execute. Adafruit's page-cache writer is synchronous but retains the
+     * current page until it is flushed, so commit it at every object boundary. */
+    flash_nrf5x_flush(false);
 
     if (m_data_offset == m_total_image_size)
     {
