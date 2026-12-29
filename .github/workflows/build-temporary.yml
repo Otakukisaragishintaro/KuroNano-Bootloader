@@ -8,9 +8,9 @@ on:
       - ".github/workflows/build-temporary.yml"
       - "scripts/patch_minimal_identity.py"
       - "scripts/remove_current_uf2_export.py"
+      - "scripts/disable_bootloader_board_id_check.py"
       - "scripts/enable_approtect_runtime.py"
       - "scripts/finalize_hex.py"
-      - "scripts/make_nicenano_migration_uf2.py"
 
 permissions:
   contents: read
@@ -38,10 +38,12 @@ jobs:
           cp scripts/patch_minimal_identity.py upstream/patch_minimal_identity.py
           cp scripts/remove_current_uf2_export.py upstream/remove_current_uf2_export.py
           cp scripts/enable_approtect_runtime.py upstream/enable_approtect_runtime.py
+          cp scripts/disable_bootloader_board_id_check.py upstream/disable_bootloader_board_id_check.py
           cd upstream
           python3 patch_minimal_identity.py
           python3 remove_current_uf2_export.py
           python3 enable_approtect_runtime.py
+          python3 disable_bootloader_board_id_check.py
 
       - name: Build stock nice!nano bootloader with minimal KuroNano changes
         run: |
@@ -54,8 +56,6 @@ jobs:
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 build/bootloader_mbr.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
-          python3 scripts/make_nicenano_migration_uf2.py kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2
-          test -s kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2
           python3 - <<'PY'
           from pathlib import Path
           from intelhex import IntelHex
@@ -98,11 +98,12 @@ jobs:
                           found.append(struct.unpack_from("<I", block, value_off)[0])
               assert len(found) == 1
               return found[0]
-          assert board_id(uf2_path) == 0x1915521F
-          migration = Path("kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2")
-          assert board_id(migration) == 0x239A00B3
-          assert len(migration.read_bytes()) == len(raw)
-          print(f"Verified {len(blocks)} UF2 blocks; regular board ID=0x1915521F, migration board ID=0x239A00B3; APPROTECT compile-time enabled, first-boot UICR lock present, HEX UICR=0xFFFFFF00; CURRENT.UF2 omitted.")
+          assert board_id(uf2_path) == 0x239A00B3
+          assert "#if 0" not in ghostfat[ghostfat.find("// Board-ID VID/PID equality check intentionally disabled")-1:ghostfat.find("// Board-ID VID/PID equality check intentionally disabled")+300]
+          assert "DOES NOT match our VID/PID" not in ghostfat
+          assert "state->aborted = true;" not in ghostfat[ghostfat.find("// Board-ID VID/PID equality check intentionally disabled"):ghostfat.find("// Offset to write the new bootloader address")]
+          assert "USB_DESC_VID          0x239A" in board and "USB_DESC_UF2_PID      0x00B3" in board
+          print(f"Verified {len(blocks)} UF2 blocks; unified board ID=0x239A00B3; reciprocal board-ID rejection disabled; APPROTECT compile-time enabled, first-boot UICR lock present, HEX UICR=0xFFFFFF00; CURRENT.UF2 omitted.")
           PY
 
       - name: Upload temporary firmware
@@ -112,6 +113,5 @@ jobs:
           path: |
             kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
-            kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2
           if-no-files-found: error
           retention-days: 90
