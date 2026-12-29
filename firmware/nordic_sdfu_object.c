@@ -237,15 +237,23 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         break;
     case KURO_SDFU_OP_EXECUTE:
         if (!s->created || s->offset != s->object_end ||
-            s->backend.execute == NULL ||
-            !s->backend.execute(s->backend.context, s->object_type, s->object_size)) {
+            s->backend.execute == NULL) {
             result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
         } else {
-            /* Nordic keeps the data object selected across Execute calls.
-             * The offset and CRC are cumulative across all data chunks. */
-            s->created = false;
-            s->object_size = 0;
-            s->object_end = 0;
+            uint8_t execute_result = s->backend.execute(
+                s->backend.context, s->object_type, s->object_size);
+            if (execute_result != KURO_SDFU_RESULT_SUCCESS) {
+                /* Preserve the backend's specific Nordic result so host
+                 * diagnostics can distinguish malformed INIT from a DFU
+                 * state/flash failure instead of collapsing both to 0x08. */
+                result = execute_result;
+            } else {
+                /* Nordic keeps the data object selected across Execute calls.
+                 * The offset and CRC are cumulative across all data chunks. */
+                s->created = false;
+                s->object_size = 0;
+                s->object_end = 0;
+            }
         }
         break;
     case KURO_SDFU_OP_ABORT:
