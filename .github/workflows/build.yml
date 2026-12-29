@@ -43,6 +43,11 @@ jobs:
       - name: Apply customization
         run: |
           cp scripts/hide_current_uf2.py upstream/scripts_hide_current_uf2.py
+          mkdir -p upstream/firmware
+          cp firmware/nordic_init_parser.c firmware/nordic_init_parser.h upstream/firmware/
+          cp firmware/nordic_sdfu_wire.c firmware/nordic_sdfu_wire.h upstream/firmware/
+          cp firmware/nordic_sdfu_object.c firmware/nordic_sdfu_object.h upstream/firmware/
+          cp firmware/nordic_sdfu_adapter.c firmware/nordic_sdfu_adapter.h upstream/firmware/
           cd upstream
           python3 scripts_hide_current_uf2.py
           cp ../scripts/enable_approtect_runtime.py ./scripts_enable_approtect_runtime.py
