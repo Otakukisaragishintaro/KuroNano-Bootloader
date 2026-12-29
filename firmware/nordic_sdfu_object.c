@@ -160,7 +160,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         break;
     case KURO_SDFU_OP_SELECT_OBJECT: {
         uint8_t type = req.payload[0];
-        kuro_sdfu_object_info_t info;
+        kuro_sdfu_object_info_t info = {0};
         uint32_t max_size;
         if (!valid_type(type)) {
             result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
