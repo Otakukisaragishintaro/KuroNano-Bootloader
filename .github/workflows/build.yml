@@ -91,25 +91,31 @@ jobs:
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
-          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
+          python3 scripts/patch_uf2_board_id.py kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           python3 - <<'PY'
           from pathlib import Path
           import struct
-          p = Path("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2")
-          data = p.read_bytes()
-          assert len(data) % 512 == 0
-          blocks = [data[i:i+512] for i in range(0, len(data), 512)]
-          assert all(struct.unpack_from("<I", b, 0)[0] == 0x0A324655 for b in blocks)
-          assert all(struct.unpack_from("<I", b, 508)[0] == 0x0AB16F30 for b in blocks)
-          assert all(struct.unpack_from("<I", b, 28)[0] == 0xD663823C for b in blocks)
-          payload = b"".join(
-              b[32:32 + struct.unpack_from("<I", b, 16)[0]] for b in blocks
-          )
-          # The stock nice!nano bootloader accepts only its legacy board ID
-          # during the first transition to the Nordic Programmer USB identity.
-          assert struct.pack("<I", 0x239A00B3) in payload, "legacy nice!nano transition ID missing"
-          print(f"Validated {len(blocks)} kuro?nano bootloader-update UF2 blocks (legacy transition ID present)")
+
+          def inspect(path, expected_id):
+              data = Path(path).read_bytes()
+              assert len(data) % 512 == 0
+              blocks = [data[i:i+512] for i in range(0, len(data), 512)]
+              assert all(struct.unpack_from("<I", b, 0)[0] == 0x0A324655 for b in blocks)
+              assert all(struct.unpack_from("<I", b, 508)[0] == 0x0AB16F30 for b in blocks)
+              assert all(struct.unpack_from("<I", b, 28)[0] == 0xD663823C for b in blocks)
+              found = False
+              for b in blocks:
+                  addr = struct.unpack_from("<I", b, 12)[0]
+                  size = struct.unpack_from("<I", b, 16)[0]
+                  if 0xFD800 <= addr < 0xFE000:
+                      found |= struct.pack("<I", expected_id) in b[32:32+size]
+              assert found, f"{path}: expected board ID 0x{expected_id:08X} not found"
+              print(f"Validated {path}: {len(blocks)} blocks, board ID 0x{expected_id:08X}")
+
+          inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2", 0x239A00B3)
+          inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2", 0x1915521F)
           PY
       - name: Upload HEX and UF2 artifacts
         uses: actions/upload-artifact@v4
@@ -118,6 +124,7 @@ jobs:
           path: |
             kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
+            kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2
             build/bootloader.map
             bootloader-size-report.txt
           if-no-files-found: error
