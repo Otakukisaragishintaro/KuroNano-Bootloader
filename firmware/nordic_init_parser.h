@@ -8,7 +8,6 @@
 #define KURO_NORDIC_MAX_SD_REQ 16u
 #define KURO_NORDIC_SHA256_SIZE 32u
 #define KURO_NORDIC_MAX_BOOT_VALIDATION 2u
-#define KURO_NORDIC_CRC32_SIZE 4u
 
 typedef enum {
     KURO_FW_APPLICATION = 0,
@@ -32,7 +31,6 @@ typedef struct {
     bool is_debug;
     uint8_t boot_validation_count;
     uint8_t boot_validation_type[KURO_NORDIC_MAX_BOOT_VALIDATION];
-    uint8_t boot_validation_crc32[KURO_NORDIC_MAX_BOOT_VALIDATION][KURO_NORDIC_CRC32_SIZE];
 } kuro_nordic_init_t;
 
 /* Parses an unsigned or signed Nordic Packet containing an INIT command.
