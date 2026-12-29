@@ -1,26 +1,40 @@
 #!/usr/bin/env python3
-"""Remove CURRENT.UF2 export generation from Adafruit GhostFAT, preserving UF2 writes."""
+"""Hide CURRENT.UF2 without changing GhostFAT's reserved UF2 cluster/LBA layout."""
 from pathlib import Path
 
 p = Path("src/usb/uf2/ghostfat.c")
 s = p.read_text(encoding="utf-8")
 
-pairs = [
-("""    // current.uf2 must be the last element and its content must be NULL
+# Keep the third TextFile slot as a layout reservation. NUM_FILES drives
+# UF2_FIRST_SECTOR and FAT allocation; removing this slot shifts the UF2 file
+# onto INDEX.HTM's cluster and makes host writes land at the wrong LBA.
+old_slot = """    // current.uf2 must be the last element and its content must be NULL
     {.name = "CURRENT UF2", .content = NULL},
-""", """    // CURRENT.UF2 export is intentionally omitted on KuroNano.
-"""),
-("""            // WARNING -- code presumes only one NULL .content for .UF2 file
-            //            and all non-NULL .content fit in one sector
-            //            and requires it be the last element of the array
-            uint32_t const end = (NUM_FILES * FAT_ENTRY_SIZE) + (2 * FAT_ENTRY_SIZE);
-""", """            // Reserve FAT entries only for the static information files.
-            uint32_t const end = (NUM_FILES + 2) * FAT_ENTRY_SIZE;
-"""),
-("""            d->size = (inf->content ? strlen(inf->content) : UF2_SIZE);
-""", """            d->size = strlen(inf->content);
-"""),
-("""        if (sectionIdx < NUM_FILES - 1) {
+"""
+new_slot = """    // Reserved UF2 layout slot. It is deliberately not exposed in the root directory.
+    {.name = "", .content = NULL},
+"""
+if s.count(old_slot) != 1:
+    raise SystemExit(f"Expected exactly one CURRENT.UF2 layout slot; found {s.count(old_slot)}")
+s = s.replace(old_slot, new_slot, 1)
+
+# Keep the original NUM_FILES-based FAT allocation and UF2_FIRST_SECTOR math.
+# Expose only the two real information files in the root directory.
+old_dir = """        for (uint32_t i = DIRENTRIES_PER_SECTOR * sectionIdx;
+             remainingEntries > 0 && i < NUM_FILES;
+             i++, d++) {
+"""
+new_dir = """        for (uint32_t i = DIRENTRIES_PER_SECTOR * sectionIdx;
+             remainingEntries > 0 && i < NUM_FILES - 1;
+             i++, d++) {
+"""
+if s.count(old_dir) != 1:
+    raise SystemExit(f"Expected exactly one root-directory file loop; found {s.count(old_dir)}")
+s = s.replace(old_dir, new_dir, 1)
+
+# read_block() zeroes the sector at entry. Keep the static file LBA range
+# unchanged, but never synthesize UF2 blocks from application flash.
+old_data = """        if (sectionIdx < NUM_FILES - 1) {
             memcpy(data, info[sectionIdx].content, strlen(info[sectionIdx].content));
         } else { // generate the UF2 file data on-the-fly
             sectionIdx -= NUM_FILES - 1;
@@ -39,17 +53,22 @@ pairs = [
                 memcpy(bl->data, (void *)addr, bl->payloadSize);
             }
         }
-""", """        if (sectionIdx < NUM_FILES) {
+"""
+new_data = """        if (sectionIdx < NUM_FILES - 1) {
             memcpy(data, info[sectionIdx].content, strlen(info[sectionIdx].content));
         }
-        // No CURRENT.UF2 entry or firmware readback data is generated.
-"""),
-]
+        // All remaining data-region sectors stay zero-filled: no flash readback.
+"""
+if s.count(old_data) != 1:
+    raise SystemExit(f"Expected exactly one firmware readback generator; found {s.count(old_data)}")
+s = s.replace(old_data, new_data, 1)
 
-for old, new in pairs:
-    if s.count(old) != 1:
-        raise SystemExit(f"Expected exactly one source block; found {s.count(old)}: {old[:80]!r}")
-    s = s.replace(old, new, 1)
+assert "NUM_FILES          (ARRAY_SIZE(info))" in s
+assert "UF2_FIRST_SECTOR   ((NUM_FILES + 1) * BPB_SECTORS_PER_CLUSTER)" in s
+assert "remainingEntries > 0 && i < NUM_FILES - 1" in s
+assert "if (sectionIdx < NUM_FILES - 1)" in s
+assert "memcpy(bl->data, (void *)addr" not in s
+assert '"CURRENT UF2"' not in s
 
 p.write_text(s, encoding="utf-8")
-print("Removed CURRENT.UF2 directory entry and firmware readback generator; UF2 write_block() is untouched.")
+print("CURRENT.UF2 hidden; original NUM_FILES/FAT/UF2 LBA reservation retained; firmware readback sectors remain zero.")
