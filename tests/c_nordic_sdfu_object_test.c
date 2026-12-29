@@ -106,6 +106,14 @@ int main(void)
         assert(r[2] == KURO_SDFU_RESULT_INVALID_PARAMETER);
         assert(send(&s, unsupported, sizeof(unsupported), r) == 3);
         assert(r[2] == KURO_SDFU_RESULT_OP_CODE_NOT_SUPPORTED);
+        {
+            const uint8_t select_bad_type[] = {0x06, 3};
+            const uint8_t create_bad_type[] = {0x01, 3, 1, 0, 0, 0};
+            assert(send(&s, select_bad_type, sizeof(select_bad_type), r) == 3);
+            assert(r[2] == KURO_SDFU_RESULT_UNSUPPORTED_TYPE);
+            assert(send(&s, create_bad_type, sizeof(create_bad_type), r) == 3);
+            assert(r[2] == KURO_SDFU_RESULT_UNSUPPORTED_TYPE);
+        }
     }
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
