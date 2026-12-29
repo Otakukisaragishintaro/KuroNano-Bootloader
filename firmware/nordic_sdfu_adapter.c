@@ -303,14 +303,17 @@ static bool backend_firmware_version(void *context, uint8_t index, uint8_t paylo
      *   0 = Bootloader (always present)
      *   1 = SoftDevice (when present)
      *   2 = Application (when present with a SoftDevice)
-     * The legacy Adafruit settings structure has no bootloader-version
-     * field, so report version 0 while still exposing the real BL region.
-     * Never report image 0 as UNKNOWN: hosts use it to distinguish and
-     * compare bootloader updates independently of the SoftDevice. */
+     * The settings page has no version field, but the Adafruit build
+     * exports MK_BOOTLOADER_VERSION (also stored in
+     * BOOTLOADER_VERSION_REGISTER). Report it so Programmer compares the
+     * Bootloader independently of the SoftDevice. */
     if (index == 0u)
     {
         payload[0] = 2u; /* NRF_DFU_FIRMWARE_TYPE_BOOTLOADER. */
-        kuro_sdfu_write_u32_le(payload + 1, 0u);
+#ifndef MK_BOOTLOADER_VERSION
+#define MK_BOOTLOADER_VERSION 0u
+#endif
+        kuro_sdfu_write_u32_le(payload + 1, MK_BOOTLOADER_VERSION);
         kuro_sdfu_write_u32_le(payload + 5, BOOTLOADER_REGION_START);
         kuro_sdfu_write_u32_le(payload + 9, DFU_BL_IMAGE_MAX_SIZE);
         return true;
