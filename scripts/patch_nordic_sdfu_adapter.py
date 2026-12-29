@@ -52,6 +52,8 @@ replace_once(
     APP_ERROR_CHECK(err_code);
     err_code = hci_transport_raw_tx_done_handler_reg(kuro_nordic_sdfu_tx_done);
     APP_ERROR_CHECK(err_code);
+    err_code = hci_transport_raw_tx_available_handler_reg(kuro_nordic_sdfu_tx_available);
+    APP_ERROR_CHECK(err_code);
 
     return NRF_SUCCESS;'''
 )
