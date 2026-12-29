@@ -13,6 +13,8 @@ typedef struct {
     uint32_t crc32;
     /* Internal resume metadata; not serialized in Select Object response. */
     uint32_t remaining_size;
+    uint32_t committed_offset;
+    uint32_t committed_crc32;
 } kuro_sdfu_object_info_t;
 
 /* The backend owns persistent/flash state. Callbacks must be synchronous and
