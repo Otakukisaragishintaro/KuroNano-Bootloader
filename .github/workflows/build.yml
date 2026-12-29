@@ -53,6 +53,8 @@ jobs:
           python3 scripts_enable_nordic_sha256.py
           cp ../scripts/patch_nordic_sdfu_transport.py ./scripts_patch_nordic_sdfu_transport.py
           python3 scripts_patch_nordic_sdfu_transport.py
+          cp ../scripts/patch_nordic_sdfu_adapter.py ./scripts_patch_nordic_sdfu_adapter.py
+          python3 scripts_patch_nordic_sdfu_adapter.py
           cd ..
       - name: Configure and build
         run: |
