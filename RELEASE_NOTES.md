@@ -23,5 +23,8 @@
 ## 验证状态
 GitHub Actions 构建及静态校验通过。双向实体设备刷写尚待实际硬件验证。刷写前备份固件；APPROTECT 生效后执行 recover 通常会擦除用户 Flash 与 UICR。
 
+## 发布说明
+本次发布由仓库默认分支的 KuroNano 0.11.0 基准构建流程生成。
+
 ## 文件
 本 Release 附带完整 HEX 与 Bootloader 更新 UF2 两种格式。两者用途不同，请按刷写指南选择。
