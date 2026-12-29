@@ -164,9 +164,9 @@ void dfu_init_nordic_reset(void);
 uint32_t dfu_init_prevalidate(uint8_t * p_init_data, uint32_t init_data_len, uint8_t image_type);'''
 )
 
-/* Nordic SDFU prepares flash one DATA object at a time. Do not run
- * Adafruit's synchronous whole-image erase here: large SoftDevice/Bootloader
- * packages can block USB long enough for nrfutil's SLIP read to time out. */
+# Nordic SDFU prepares flash one DATA object at a time. Do not run
+# Adafruit's synchronous whole-image erase here: large SoftDevice/Bootloader
+# packages can block USB long enough for nrfutil's SLIP read to time out.
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
     '''    m_functions.prepare(m_image_size);
@@ -188,11 +188,11 @@ replace_once(
     return NRF_SUCCESS;'''
 )
 
-/* Nordic Create Data Object owns page preparation. nRF52840's 4 KiB page
- * matches the negotiated 4 KiB DATA object size, so each Create erases only
- * the page that will immediately receive that object. Flush any stale cached
- * page first (e.g. after Abort), then erase the target page before buffering
- * the new object. */
+# Nordic Create Data Object owns page preparation. nRF52840's 4 KiB page
+# matches the negotiated 4 KiB DATA object size, so each Create erases only
+# the page that will immediately receive that object. Flush any stale cached
+# page first (e.g. after Abort), then erase the target page before buffering
+# the new object.
 replace_once(
     "firmware/nordic_sdfu_adapter.c",
     '''    if ((page_size == 0u) ||
