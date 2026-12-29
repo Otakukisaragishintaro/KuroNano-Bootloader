@@ -69,4 +69,50 @@ replace_once(
 
     // Remove all buffered packets.'''
 )
+replace_once(
+    "lib/sdk11/components/libraries/bootloader_dfu/dfu.h",
+    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
+    '''/* Direct data-object write bridge for Nordic USB SDFU. */
+uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length);
+
+uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);'''
+)
+replace_once(
+    "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
+    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
+{''',
+    '''/* Nordic SDFU data writes are already framed and bounded by the Nordic
+ * Object layer. Keep the Adafruit page-cache and image state/validator, but
+ * bypass the legacy packet handler's non-final NRF_ERROR_INVALID_LENGTH
+ * return convention and its unrelated packet callback machinery. */
+uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length)
+{
+    uint32_t err_code;
+
+    if ((p_data == NULL) || (data_length == 0u) ||
+        ((data_length & 3u) != 0u) ||
+        (((uintptr_t)p_data & 3u) != 0u) ||
+        (offset != m_data_received))
+        return NRF_ERROR_INVALID_PARAM;
+
+    if (m_dfu_state != DFU_STATE_RX_DATA_PKT)
+        return NRF_ERROR_INVALID_STATE;
+
+    if ((m_data_received > m_image_size) ||
+        (data_length > (m_image_size - m_data_received)))
+        return NRF_ERROR_DATA_SIZE;
+
+    err_code = dfu_timer_restart();
+    if (err_code != NRF_SUCCESS)
+        return err_code;
+
+    flash_nrf5x_write(DFU_BANK_0_REGION_START + m_data_received,
+                      p_data, data_length, false);
+    m_data_received += data_length;
+    return NRF_SUCCESS;
+}
+
+uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
+{'''
+)
 print("Integrated Nordic SDFU with the existing serial transport and shared SLIP layer.")
