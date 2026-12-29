@@ -72,49 +72,12 @@ replace_once(
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu.h",
     '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
-    '''/* Bridge for a Nordic SDFU INIT object validated by the SDFU parser. */
-uint32_t dfu_nordic_init_complete(void);
-
-/* Nordic SDFU wrapper around the native Adafruit/Nordic data handler. */
+    '''/* Nordic SDFU wrapper around the native Adafruit/Nordic data handler. */
 uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length);
 
 uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);'''
 )
-replace_once(
-    "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
-    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
-{''',
-    '''/* The Nordic SDFU INIT CBOR has already been parsed and prevalidated by
- * nordic_init_parser.c. Reproduce the state/timer effects of the native
- * INIT_PACKET path without feeding its legacy protobuf validator an empty
- * m_init_packet. This is called only after the START preparation reaches RDY. */
-uint32_t dfu_nordic_init_complete(void)
-{
-    uint32_t err_code;
 
-    if (m_dfu_state != DFU_STATE_RDY)
-        return NRF_ERROR_INVALID_STATE;
-
-    if (IMAGE_WRITE_IN_PROGRESS() || (m_data_received != 0u))
-        return NRF_ERROR_INVALID_STATE;
-
-    /* dfu_init_pkt_handle() restarts the peer-activity timer before
-     * dfu_init_pkt_complete() advances RX_INIT_PKT to RX_DATA_PKT. */
-    err_code = dfu_timer_restart();
-    VERIFY_SUCCESS(err_code);
-
-    m_init_packet_length = 0u;
-    m_dfu_state = DFU_STATE_RX_DATA_PKT;
-    return NRF_SUCCESS;
-}
-
-/* Route Nordic object writes through the native DFU data handler. Nordic
- * OpenDFU treats NRF_ERROR_INVALID_LENGTH as the normal result for a
- * non-final image packet; the object protocol itself reports WRITE success
- * unless the underlying native handler returns a real error. */
-uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
-{'''
-)
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
     '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
