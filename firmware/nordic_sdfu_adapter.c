@@ -41,6 +41,7 @@ static uint8_t m_activation_pending;
 static uint8_t m_reset_pending;
 static uint8_t m_terminal_response_queued;
 static uint8_t m_terminal_transfer_inflight;
+static uint8_t m_last_write_result = KURO_SDFU_RESULT_OPERATION_FAILED;
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t length)
 {
@@ -153,39 +154,73 @@ static bool backend_create(void *context, uint8_t type, uint32_t size)
 static bool backend_write(void *context, uint8_t type, uint32_t offset,
                           const uint8_t *data, size_t length)
 {
+    uint32_t dfu_result;
     (void)context;
+    m_last_write_result = KURO_SDFU_RESULT_OPERATION_FAILED;
+
     if ((data == NULL) || (length == 0))
+    {
+        m_last_write_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
         return false;
+    }
 
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
         if ((offset != m_command_received) ||
+            (m_command_received > m_command_size) ||
             (length > m_command_size - m_command_received))
+        {
+            m_last_write_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
             return false;
+        }
         memcpy(m_command + offset, data, length);
         m_command_received += (uint32_t)length;
         return true;
     }
 
-    if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started ||
-        ((length & 3u) != 0) || (offset != m_data_offset) || (length > sizeof(m_write_buffer)) ||
+    if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started)
+    {
+        m_last_write_result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        return false;
+    }
+    if (((length & 3u) != 0u) || ((offset & 3u) != 0u) ||
+        (offset != m_data_offset) || (length > sizeof(m_write_buffer)) ||
         (m_data_offset > m_total_image_size) ||
         (length > (m_total_image_size - m_data_offset)))
+    {
+        m_last_write_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
         return false;
+    }
 
     memcpy(m_write_buffer, data, length);
-
-    /* Nordic SDFU owns object boundaries and checksum/PRN state. Do not route
-     * its writes through Adafruit's legacy packet API: that API reports
-     * NRF_ERROR_INVALID_LENGTH for every successful non-final image chunk.
-     * This narrow bridge writes through the existing page cache while keeping
-     * the legacy image validator's received-byte counter synchronized. */
-    if (dfu_nordic_data_write(offset, m_write_buffer, (uint32_t)length) != NRF_SUCCESS)
+    dfu_result = dfu_nordic_data_write(offset, m_write_buffer, (uint32_t)length);
+    if (dfu_result != NRF_SUCCESS)
+    {
+        /* Keep Nordic result codes specific enough to diagnose the first
+         * failing WRITE from the Programmer response. */
+        if ((dfu_result == NRF_ERROR_INVALID_STATE) ||
+            (dfu_result == NRF_ERROR_FORBIDDEN))
+            m_last_write_result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        else if ((dfu_result == NRF_ERROR_INVALID_PARAM) ||
+                 (dfu_result == NRF_ERROR_INVALID_ADDR) ||
+                 (dfu_result == NRF_ERROR_INVALID_LENGTH) ||
+                 (dfu_result == NRF_ERROR_DATA_SIZE))
+            m_last_write_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
+        else
+            m_last_write_result = KURO_SDFU_RESULT_OPERATION_FAILED;
         return false;
+    }
 
     m_data_crc_state = crc32_update(m_data_crc_state, data, (uint32_t)length);
     m_data_offset += (uint32_t)length;
+    m_last_write_result = KURO_SDFU_RESULT_SUCCESS;
     return true;
+}
+
+static uint8_t backend_write_failure_result(void *context)
+{
+    (void)context;
+    return m_last_write_result;
 }
 
 static uint8_t start_from_command(void)
@@ -395,6 +430,7 @@ static void session_init(void)
         .select = backend_select,
         .create = backend_create,
         .write = backend_write,
+        .write_failure_result = backend_write_failure_result,
         .execute = backend_execute,
         .abort = backend_abort,
         .get_hardware_version = backend_hardware_version,
