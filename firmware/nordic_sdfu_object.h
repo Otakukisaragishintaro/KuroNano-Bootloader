@@ -11,6 +11,8 @@ typedef struct {
     uint32_t max_size;
     uint32_t offset;
     uint32_t crc32;
+    /* Internal resume metadata; not serialized in Select Object response. */
+    uint32_t remaining_size;
 } kuro_sdfu_object_info_t;
 
 /* The backend owns persistent/flash state. Callbacks must be synchronous and
@@ -37,9 +39,12 @@ typedef struct {
     bool selected;
     bool created;
     bool execute_completed;
+    bool resume_pending;
     uint8_t object_type;
     uint32_t object_size;
     uint32_t object_end;
+    uint32_t selected_max_size;
+    uint32_t selected_remaining_size;
     /* Current in-flight object position and the last Execute-committed
      * position. A retry Create must roll back to the committed boundary. */
     uint32_t offset;
