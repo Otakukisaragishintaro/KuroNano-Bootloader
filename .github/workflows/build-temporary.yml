@@ -10,6 +10,7 @@ on:
       - "scripts/remove_current_uf2_export.py"
       - "scripts/enable_approtect_runtime.py"
       - "scripts/finalize_hex.py"
+      - "scripts/make_nicenano_migration_uf2.py"
 
 permissions:
   contents: read
@@ -53,6 +54,8 @@ jobs:
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 build/bootloader_mbr.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
+          python3 scripts/make_nicenano_migration_uf2.py kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2
+          test -s kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2
           python3 - <<'PY'
           from pathlib import Path
           from intelhex import IntelHex
@@ -82,7 +85,24 @@ jobs:
           assert '"CURRENT UF2"' not in ghostfat
           assert "generate the UF2 file data on-the-fly" not in ghostfat
           assert "memcpy(bl->data, (void *)addr" not in ghostfat
-          print(f"Verified {len(blocks)} UF2 blocks; APPROTECT compile-time enabled, first-boot UICR lock present, HEX UICR=0xFFFFFF00; CURRENT.UF2 omitted.")
+          def board_id(path):
+              raw = Path(path).read_bytes()
+              found = []
+              for off in range(0, len(raw), 512):
+                  block = raw[off:off+512]
+                  target = struct.unpack_from("<I", block, 12)[0]
+                  if target <= 0xFD820 and 0xFD828 <= target + 256:
+                      data_off = 32 + (0xFD820 - target)
+                      value_off = 32 + (0xFD824 - target)
+                      if struct.unpack_from("<I", block, data_off)[0] == 208:
+                          found.append(struct.unpack_from("<I", block, value_off)[0])
+              assert len(found) == 1
+              return found[0]
+          assert board_id(uf2_path) == 0x1915521F
+          migration = Path("kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2")
+          assert board_id(migration) == 0x239A00B3
+          assert len(migration.read_bytes()) == len(raw)
+          print(f"Verified {len(blocks)} UF2 blocks; regular board ID=0x1915521F, migration board ID=0x239A00B3; APPROTECT compile-time enabled, first-boot UICR lock present, HEX UICR=0xFFFFFF00; CURRENT.UF2 omitted.")
           PY
 
       - name: Upload temporary firmware
@@ -92,5 +112,6 @@ jobs:
           path: |
             kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
+            kuro_nano_bootloader-0.11.0_s140_6.1.1_for_nicenano_migration.uf2
           if-no-files-found: error
           retention-days: 90
