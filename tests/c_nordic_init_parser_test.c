@@ -70,7 +70,6 @@ static size_t build_component_packet(uint8_t *out, uint8_t type,
     n = put_var_field(init, n, 2u, hw_version);
     if (include_sd_req)
         n = put_var_field(init, n, 3u, 0u); /* Programmer's no-SD app target. */
- /* target or Nordic wildcard */
     n = put_var_field(init, n, 4u, type);
     if (sd_size) n = put_var_field(init, n, 5u, sd_size);
     if (bl_size) n = put_var_field(init, n, 6u, bl_size);
