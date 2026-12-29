@@ -44,7 +44,7 @@ static size_t put_bytes_field(uint8_t *out, size_t at, uint32_t field,
 
 /* Build a valid Nordic Packet without sd_req. OpenDFU must still accept
  * Application, SoftDevice, Bootloader and combined SD+BL independently. */
-static size_t build_component_packet(uint8_t *out, uint8_t type)
+static size_t build_component_packet(uint8_t *out, uint8_t type, uint32_t hw_version)
 {
     uint8_t init[128], command[160], hash[40], digest[32] = {0}, validation[8];
     size_t h = 0, v = 0, n = 0, c = 0, o = 0;
@@ -59,7 +59,7 @@ static size_t build_component_packet(uint8_t *out, uint8_t type)
     v = put_bytes_field(validation, v, 2u, NULL, 0u);
 
     n = put_var_field(init, n, 1u, 1u);  /* fw_version */
-    n = put_var_field(init, n, 2u, 52u); /* nRF52840 target */
+    n = put_var_field(init, n, 2u, hw_version); /* target or Nordic wildcard */
     n = put_var_field(init, n, 4u, type);
     if (sd_size) n = put_var_field(init, n, 5u, sd_size);
     if (bl_size) n = put_var_field(init, n, 6u, bl_size);
@@ -99,11 +99,21 @@ int main(void)
     for (uint8_t type = KURO_FW_APPLICATION;
          type <= KURO_FW_SOFTDEVICE_BOOTLOADER; ++type) {
         uint8_t packet[256];
-        size_t packet_length = build_component_packet(packet, type);
+        size_t packet_length = build_component_packet(packet, type, 52u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == (kuro_nordic_fw_type_t)type);
         assert(out.sd_req_count == 0);
         assert(out.boot_validation_count == (type == KURO_FW_SOFTDEVICE_BOOTLOADER ? 2 : 1));
+    }
+
+    /* pc-nrfutil defaults hw_version to 0xFFFFFFFF, meaning any hardware.
+       The parser must preserve that value for the target-specific prevalidator. */
+    {
+        uint8_t packet[256];
+        size_t packet_length = build_component_packet(packet, KURO_FW_APPLICATION,
+                                                       0xFFFFFFFFu);
+        assert(kuro_nordic_init_parse(packet, packet_length, &out));
+        assert(out.hw_version == 0xFFFFFFFFu);
     }
 
     /* Every strict prefix is truncated and must be rejected. */
