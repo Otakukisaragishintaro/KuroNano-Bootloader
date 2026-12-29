@@ -9,6 +9,7 @@ typedef struct {
     uint32_t offset;
     uint32_t object_start;
     unsigned creates, writes, executes, aborts;
+    uint8_t execute_result;
 } mock_t;
 
 static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
@@ -33,11 +34,14 @@ static bool mock_write(void *ctx, uint8_t type, uint32_t offset,
     memcpy(m->bytes + offset, data, length);
     m->offset += (uint32_t)length; ++m->writes; return true;
 }
-static bool mock_execute(void *ctx, uint8_t type, uint32_t size)
+static uint8_t mock_execute(void *ctx, uint8_t type, uint32_t size)
 {
     mock_t *m = ctx; (void)type;
-    if (size != m->size || m->offset - m->object_start != size) return false;
-    ++m->executes; return true;
+    if (size != m->size || m->offset - m->object_start != size)
+        return KURO_SDFU_RESULT_INVALID_PARAMETER;
+    if (m->execute_result != 0u) return m->execute_result;
+    ++m->executes;
+    return KURO_SDFU_RESULT_SUCCESS;
 }
 static bool mock_abort(void *ctx, uint8_t type)
 {
@@ -202,6 +206,22 @@ int main(void)
     assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
     assert(s.created);
+
+    /* Backend Execute failures retain their specific Nordic result code. */
+    {
+        const uint8_t select_command[] = {0x06, 1};
+        const uint8_t create_command[] = {0x01, 1, 1, 0, 0, 0};
+        const uint8_t write_command[] = {0x08, 0xAA};
+        memset(&mock, 0, sizeof(mock));
+        kuro_sdfu_object_session_init(&s, &backend);
+        assert(send(&s, select_command, sizeof(select_command), r) == 15);
+        assert(send(&s, create_command, sizeof(create_command), r) == 3);
+        assert(send(&s, write_command, sizeof(write_command), r) == 0);
+        mock.execute_result = KURO_SDFU_RESULT_OPERATION_FAILED;
+        assert(send(&s, execute, sizeof(execute), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_OPERATION_FAILED);
+        assert(s.created);
+    }
 
     return 0;
 }
