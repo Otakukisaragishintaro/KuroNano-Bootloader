@@ -78,6 +78,8 @@ void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
     s->object_end = 0;
     s->offset = 0;
     s->crc_state = 0xFFFFFFFFu;
+    s->committed_offset = 0;
+    s->committed_crc_state = 0xFFFFFFFFu;
     s->write_count = 0;
     s->prn_pending = false;
     s->prn = 0;
@@ -187,8 +189,11 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         kuro_sdfu_write_u32_le(payload + 4, info.offset);
         kuro_sdfu_write_u32_le(payload + 8, info.crc32);
         payload_len = 12;
-        /* Resume CRC accumulation from the backend's committed prefix. */
+        /* Resume CRC accumulation from the backend's last Execute-committed
+         * prefix. Unexecuted bytes must never be advertised as committed. */
         s->crc_state = info.crc32 ^ 0xFFFFFFFFu;
+        s->committed_offset = info.offset;
+        s->committed_crc_state = s->crc_state;
         break;
     }
     case KURO_SDFU_OP_CREATE_OBJECT: {
@@ -204,18 +209,22 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         if (!valid_type(type)) {
             result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
         } else if (!s->selected || s->object_type != type || s->created ||
-                   size == 0 || size > limit || size > UINT32_MAX - s->offset) {
+                   size == 0 || size > limit ||
+                   size > UINT32_MAX - s->committed_offset) {
             result = KURO_SDFU_RESULT_INVALID_PARAMETER;
         } else if (s->backend.create == NULL ||
                    !s->backend.create(s->backend.context, type, size)) {
             result = KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
         } else {
+            /* Nordic Create Object discards any unexecuted bytes from the
+             * current object. Resume from the last successful Execute, not
+             * from the tail of a failed/partial Write sequence. */
+            s->offset = s->committed_offset;
+            s->crc_state = s->committed_crc_state;
             s->created = true;
             s->object_size = size;
-            s->object_end = s->offset + size;
-            /* Preserve the selected data offset and cumulative image CRC
-             * across successive data objects. The PRN interval was reset
-             * above to match Nordic's serial transport. */
+            s->object_end = s->committed_offset + size;
+            /* PRN interval was reset above to match Nordic's serial transport. */
         }
         break;
     }
@@ -264,6 +273,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             } else {
                 /* Nordic keeps the data object selected across Execute calls.
                  * The offset and CRC are cumulative across all data chunks. */
+                s->committed_offset = s->offset;
+                s->committed_crc_state = s->crc_state;
                 s->created = false;
                 s->object_size = 0;
                 s->object_end = 0;
@@ -283,6 +294,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->object_end = 0;
         s->offset = 0;
         s->crc_state = 0xFFFFFFFFu;
+        s->committed_offset = 0;
+        s->committed_crc_state = 0xFFFFFFFFu;
         s->write_count = 0;
         s->prn_pending = false;
         /* DfuTransportSerial.abortObject() sends Abort without waiting for a
