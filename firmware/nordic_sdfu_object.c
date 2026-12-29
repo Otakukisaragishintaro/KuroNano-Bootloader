@@ -211,7 +211,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
                        ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
         if (!valid_type(type)) {
             result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
-        } else if (!s->selected || s->object_type != type || s->created ||
+        } else if (!s->selected || s->object_type != type ||
                    size == 0 || size > limit ||
                    size > UINT32_MAX - s->committed_offset) {
             result = KURO_SDFU_RESULT_INVALID_PARAMETER;
