@@ -69,15 +69,4 @@ replace_once(
 
     // Remove all buffered packets.'''
 )
-
-# The upstream checkout is pinned to tag 0.11.0, so its git-describe version
-# remains 0.11.0 even for this customized 1.0.0 firmware. The device reports
-# MK_BOOTLOADER_VERSION through Nordic SDFU firmware-info index 0; keep that
-# reported version aligned with this repository's VERSION file so Programmer
-# can distinguish the customized bootloader from the stock 0.11.0 image.
-replace_once(
-    "CMakeLists.txt",
-    '''math(EXPR MK_BOOTLOADER_VERSION "((\${RELEASE_VERSION_MAJOR} << 16) | (\${RELEASE_VERSION_MINOR} << 8) | \${RELEASE_VERSION_PATCH})")''',
-    '''set(MK_BOOTLOADER_VERSION 65536) # kuro?nano 1.0.0 (0x00010000)'''
-)
-print("Integrated Nordic SDFU and set the reported Bootloader version to kuro?nano 1.0.0.")
+print("Integrated Nordic SDFU with the existing serial transport and shared SLIP layer.")
