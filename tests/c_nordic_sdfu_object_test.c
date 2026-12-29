@@ -67,7 +67,14 @@ static uint8_t mock_execute(void *ctx, uint8_t type, uint32_t size)
 }
 static bool mock_abort(void *ctx, uint8_t type)
 {
-    mock_t *m = ctx; (void)type; ++m->aborts; return true;
+    mock_t *m = ctx;
+    (void)type;
+    ++m->aborts;
+    m->offset = 0;
+    m->committed_offset = 0;
+    m->object_start = 0;
+    m->size = 0;
+    return true;
 }
 static bool mock_hardware_version(void *ctx, uint8_t payload[20])
 {
