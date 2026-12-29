@@ -87,15 +87,14 @@ jobs:
             arm-none-eabi-nm -P --defined-only build/bootloader.elf | grep -E '^(CodeFlashUsed|DataInitFlashUsed|TotalFlashUsed) '
           } | tee bootloader-size-report.txt
           test -s build/bootloader.map
-      - name: Finalize protected HEX and create bootloader-update UF2
+      - name: Finalize protected HEX and create the single transition-compatible UF2
         run: |
           python3 scripts/finalize_hex.py build/bootloader_mbr.hex kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
-          # Match the known-good pre-kuro?nano workflow: build UF2 from the
-          # unfinalized bootloader image. APPROTECT is enabled by the first-boot
-          # routine in the new bootloader; do not inject the extra UICR page here.
-          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 build/bootloader_mbr.hex
-          python3 scripts/patch_uf2_board_id.py kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2 kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
+          # Produce exactly one UF2, using the known-good transition path.
+          # Its legacy nice!nano Board ID is accepted by stock bootloaders and
+          # by the customized bootloader; APPROTECT remains enabled by first boot.
+          python3 upstream/lib/uf2/utils/uf2conv.py -f 0xd663823c -c -o kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2 build/bootloader_mbr.hex
           test -s kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
           python3 - <<'PY'
           from pathlib import Path
@@ -121,8 +120,7 @@ jobs:
               assert not any(struct.unpack_from("<I", b, 12)[0] == 0x10001200 for b in blocks), f"{path}: unsupported APPROTECT UICR page included"
               print(f"Validated {path}: {len(blocks)} blocks, board ID 0x{expected_id:08X}; APPROTECT is delegated to first-boot routine")
 
-          inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2", 0x239A00B3)
-          inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2", 0x1915521F)
+          inspect("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2", 0x239A00B3)
           PY
       - name: Upload HEX and UF2 artifacts
         uses: actions/upload-artifact@v4
@@ -131,7 +129,6 @@ jobs:
           path: |
             kuro_nano_bootloader-0.11.0_s140_6.1.1.hex
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
-            kuro_nano_bootloader-0.11.0_s140_6.1.1_transition.uf2
             build/bootloader.map
             bootloader-size-report.txt
           if-no-files-found: error
