@@ -745,6 +745,8 @@ void kuro_nordic_sdfu_close(void)
     m_total_image_size = 0;
     m_data_offset = 0;
     m_data_crc_state = 0xFFFFFFFFu;
+    m_data_committed_offset = 0;
+    m_data_committed_crc_state = 0xFFFFFFFFu;
     m_update_started = 0;
     m_tx_pending = 0;
     m_tx_inflight = 0;
