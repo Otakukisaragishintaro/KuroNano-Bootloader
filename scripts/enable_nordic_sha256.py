@@ -181,6 +181,10 @@ replace_once(
         }
 
         dfu_init_nordic_start_complete();
+        /* Nordic INIT data is validated by the adapter, not the legacy
+         * Adafruit init-packet buffer. Avoid accumulating synthetic words. */
+        m_init_packet_length = 0;
+        memset(m_init_packet, 0, sizeof(m_init_packet));
         m_dfu_state = DFU_STATE_RX_DATA_PKT;
         return NRF_SUCCESS;
     }
