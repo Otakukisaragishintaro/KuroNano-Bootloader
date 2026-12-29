@@ -178,35 +178,65 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         max_size = type == KURO_SDFU_OBJECT_COMMAND
                  ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
         if (info.max_size != 0 && info.max_size < max_size) max_size = info.max_size;
-        if (max_size == 0 ||
-            (type == KURO_SDFU_OBJECT_DATA && (info.offset & 3u) != 0u)) {
+        if (max_size == 0 || info.committed_offset > info.offset ||
+            (type == KURO_SDFU_OBJECT_DATA &&
+             ((info.offset & 3u) != 0u || (info.committed_offset & 3u) != 0u))) {
             result = KURO_SDFU_RESULT_OPERATION_FAILED;
             break;
         }
         s->selected = true;
-        s->created = false;
+        s->created = (info.offset > info.committed_offset);
         /* OpenDFU starts a fresh PRN counter for each payload-object write. */
         s->write_count = 0;
         s->prn_pending = false;
-        s->execute_completed = (info.offset != 0u);
-        s->resume_pending = (type == KURO_SDFU_OBJECT_DATA &&
-                             info.offset != 0u && info.remaining_size != 0u);
+        s->execute_completed = (info.offset == info.committed_offset &&
+                                info.offset != 0u);
+        s->resume_pending = (info.offset == info.committed_offset &&
+                             info.remaining_size != 0u);
         s->selected_max_size = max_size;
         s->selected_remaining_size = info.remaining_size;
         s->object_type = type;
         s->object_size = 0;
+        s->object_end = 0;
         s->offset = info.offset;
-        s->crc_state = 0xFFFFFFFFu;
-        /* Nordic Select reports the backend's CRC for already committed bytes. */
+        s->crc_state = info.crc32 ^ 0xFFFFFFFFu;
+        s->committed_offset = info.committed_offset;
+        s->committed_crc_state = info.committed_crc32 ^ 0xFFFFFFFFu;
+
+        if (s->created)
+        {
+            uint32_t object_remaining;
+            uint32_t object_capacity = max_size;
+            if (info.remaining_size > UINT32_MAX -
+                                      (info.offset - info.committed_offset)) {
+                result = KURO_SDFU_RESULT_OPERATION_FAILED;
+                break;
+            }
+            object_remaining = (info.offset - info.committed_offset) +
+                               info.remaining_size;
+            if (type == KURO_SDFU_OBJECT_DATA)
+            {
+                uint32_t within_window = info.committed_offset % max_size;
+                object_capacity = max_size - within_window;
+            }
+            s->object_size = (object_remaining < object_capacity) ?
+                             object_remaining : object_capacity;
+            if (s->object_size == 0u ||
+                s->object_size > UINT32_MAX - info.committed_offset ||
+                info.offset > info.committed_offset + s->object_size) {
+                result = KURO_SDFU_RESULT_OPERATION_FAILED;
+                break;
+            }
+            s->object_end = info.committed_offset + s->object_size;
+        }
+
+        /* The wire response reports current received offset/CRC, not merely
+         * the last Execute boundary. This is what OpenDFU uses to resume a
+         * partially received object without recreating it. */
         kuro_sdfu_write_u32_le(payload, max_size);
         kuro_sdfu_write_u32_le(payload + 4, info.offset);
         kuro_sdfu_write_u32_le(payload + 8, info.crc32);
         payload_len = 12;
-        /* Resume CRC accumulation from the backend's last Execute-committed
-         * prefix. Unexecuted bytes must never be advertised as committed. */
-        s->crc_state = info.crc32 ^ 0xFFFFFFFFu;
-        s->committed_offset = info.offset;
-        s->committed_crc_state = s->crc_state;
         break;
     }
     case KURO_SDFU_OP_CREATE_OBJECT: {
@@ -249,9 +279,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
              (req.payload_length & 3u) != 0u))
             return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
 
-        /* OpenDFU resumes a committed object boundary by selecting the object,
-         * re-sending Execute, then continuing with Write without another
-         * Create. Re-open that next object lazily on its first resumed Write. */
+        /* At an Execute boundary OpenDFU deliberately resumes with Write
+         * without another Create. The image staging area was prepared by the
+         * START packet, so open the next object window without erasing it. */
         if (!s->created && s->resume_pending)
         {
             uint32_t resume_size = s->selected_max_size;
@@ -261,9 +291,6 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
                 resume_size > UINT32_MAX - s->committed_offset ||
                 req.payload_length > resume_size)
                 return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
-            if (s->backend.create == NULL ||
-                !s->backend.create(s->backend.context, s->object_type, resume_size))
-                return fail(req.opcode, KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES, out, cap);
             s->offset = s->committed_offset;
             s->crc_state = s->committed_crc_state;
             s->object_size = resume_size;
