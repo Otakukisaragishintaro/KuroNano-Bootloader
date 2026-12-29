@@ -88,6 +88,18 @@ jobs:
           assert '"CURRENT UF2"' not in ghostfat
           assert "generate the UF2 file data on-the-fly" not in ghostfat
           assert "memcpy(bl->data, (void *)addr" not in ghostfat
+          # Preserve original GhostFAT FAT allocation and UF2 data-region LBA.
+          assert 'Reserved UF2 layout slot. It is deliberately not exposed' in ghostfat
+          assert "NUM_FILES          (ARRAY_SIZE(info))" in ghostfat
+          assert "UF2_FIRST_SECTOR   ((NUM_FILES + 1) * BPB_SECTORS_PER_CLUSTER)" in ghostfat
+          assert "uint32_t const end = (NUM_FILES * FAT_ENTRY_SIZE) + (2 * FAT_ENTRY_SIZE);" in ghostfat
+          assert "remainingEntries > 0 && i < NUM_FILES - 1" in ghostfat
+          assert "if (sectionIdx < NUM_FILES - 1)" in ghostfat
+          assert "All remaining data-region sectors stay zero-filled: no flash readback." in ghostfat
+          msc = Path("upstream/src/usb/msc_uf2.c").read_text()
+          assert "read_block(lba, buffer);" in msc
+          assert "written = write_block(lba, buffer, &_wr_state);" in msc
+          assert "lba++;" in msc
           def board_id(path):
               raw = Path(path).read_bytes()
               found = []
