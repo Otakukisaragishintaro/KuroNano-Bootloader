@@ -48,7 +48,7 @@ replace_once(
     APP_ERROR_CHECK(err_code);
 
     /* Share the existing USB CDC SLIP decoder; raw frames are intercepted
-     * only after the Nordic Serial DFU session's unambiguous Set PRN opener. */
+     * only after an unambiguous Protocol Version or Set PRN opener. */
     err_code = hci_transport_raw_rx_handler_reg(kuro_nordic_sdfu_rx);
     APP_ERROR_CHECK(err_code);
     err_code = hci_transport_raw_tx_done_handler_reg(kuro_nordic_sdfu_tx_done);
