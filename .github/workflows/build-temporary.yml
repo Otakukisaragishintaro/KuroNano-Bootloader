@@ -7,7 +7,7 @@ on:
     paths:
       - ".github/workflows/build-temporary.yml"
       - "scripts/patch_minimal_identity.py"
-      - "scripts/hide_current_uf2.py"
+      - "scripts/remove_current_uf2_export.py"
       - "scripts/enable_approtect_runtime.py"
       - "scripts/finalize_hex.py"
 
@@ -35,11 +35,11 @@ jobs:
       - name: Apply only the agreed KuroNano customizations
         run: |
           cp scripts/patch_minimal_identity.py upstream/patch_minimal_identity.py
-          cp scripts/hide_current_uf2.py upstream/hide_current_uf2.py
+          cp scripts/remove_current_uf2_export.py upstream/remove_current_uf2_export.py
           cp scripts/enable_approtect_runtime.py upstream/enable_approtect_runtime.py
           cd upstream
           python3 patch_minimal_identity.py
-          python3 hide_current_uf2.py
+          python3 remove_current_uf2_export.py
           python3 enable_approtect_runtime.py
 
       - name: Build stock nice!nano bootloader with minimal KuroNano changes
@@ -72,6 +72,8 @@ jobs:
           assert "UF2_BOARD_ID" in board and '"nRF52840-nicenano"' in board
           ghostfat = Path("upstream/src/usb/uf2/ghostfat.c").read_text()
           assert '"CURRENT UF2"' not in ghostfat
+          assert "generate the UF2 file data on-the-fly" not in ghostfat
+          assert "memcpy(bl->data, (void *)addr" not in ghostfat
           print(f"Verified {len(blocks)} UF2 blocks; HEX APPROTECT=0xFFFFFF00; CURRENT.UF2 omitted.")
           PY
 
