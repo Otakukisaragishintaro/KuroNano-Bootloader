@@ -29,6 +29,7 @@ static uint8_t m_tx_buffer[16];
 static uint8_t m_tx_length;
 static uint8_t m_tx_pending;
 static uint8_t m_update_started;
+static uint8_t m_activation_pending;
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t length)
 {
@@ -237,13 +238,11 @@ static bool backend_execute(void *context, uint8_t type, uint32_t size)
             m_update_started = 0;
             return false;
         }
-        if (dfu_image_activate() != NRF_SUCCESS)
-        {
-            dfu_reset();
-            m_update_started = 0;
-            return false;
-        }
-        m_update_started = 0;
+
+        /* Do not activate here. The Adafruit activation path marks the
+         * bootloader complete, causing the main loop to reset. Defer it until
+         * the Nordic Execute success response has physically left USB CDC. */
+        m_activation_pending = 1;
     }
     return true;
 }
@@ -256,6 +255,7 @@ static bool backend_abort(void *context, uint8_t type)
      * and restarts in the bootloader. Abort is intentionally fire-and-forget. */
     if (m_update_started) dfu_reset();
     m_update_started = 0;
+    m_activation_pending = 0;
     m_command_size = 0;
     m_command_received = 0;
     m_total_image_size = 0;
@@ -315,7 +315,27 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 
 void kuro_nordic_sdfu_tx_done(void)
 {
+    /* This callback is invoked only for completion of our raw Nordic SLIP TX. */
+    if (m_activation_pending)
+    {
+        m_activation_pending = 0;
+        if (dfu_image_activate() == NRF_SUCCESS)
+            m_update_started = 0;
+        else
+        {
+            m_update_started = 0;
+            dfu_reset();
+        }
+    }
     tx_done();
+}
+
+void kuro_nordic_sdfu_tx_available(void)
+{
+    /* An HCI frame/ACK released the shared SLIP transmitter; retry any
+     * queued Nordic response. This is not proof that the Nordic response
+     * itself has completed, so activation must not happen here. */
+    tx_try();
 }
 
 void kuro_nordic_sdfu_close(void)
