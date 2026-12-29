@@ -71,7 +71,9 @@ replace_once(
 )
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu.h",
-    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
+    '''/* Direct Nordic SDFU state transition after its INIT metadata has been prevalidated. */
+uint32_t dfu_nordic_init_complete(void);
+uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
     '''/* Direct data-object write bridge for Nordic USB SDFU. */
 uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length);
 
@@ -79,7 +81,24 @@ uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);'''
 )
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
-    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
+    '''/* Nordic INIT metadata is parsed and validated by the adapter rather than
+ * copied into Adafruit's legacy 128-byte INIT packet buffer. The start handler
+ * prepares the staging area and leaves the DFU state at RDY; complete the
+ * equivalent legacy transition here before accepting DATA objects. */
+uint32_t dfu_nordic_init_complete(void)
+{
+    if (m_dfu_state != DFU_STATE_RDY)
+        return NRF_ERROR_INVALID_STATE;
+
+    if (IMAGE_WRITE_IN_PROGRESS())
+        return NRF_ERROR_INVALID_STATE;
+
+    m_data_received = 0;
+    m_dfu_state = DFU_STATE_RX_DATA_PKT;
+    return NRF_SUCCESS;
+}
+
+uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
 {''',
     '''/* Nordic SDFU data writes are already framed and bounded by the Nordic
  * Object layer. Keep the Adafruit page-cache and image state/validator, but
