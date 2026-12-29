@@ -46,6 +46,9 @@ static uint32_t m_command_received;
 static uint32_t m_total_image_size;
 static uint32_t m_data_offset;
 static uint32_t m_data_crc_state = 0xFFFFFFFFu;
+/* Nordic Select Object exposes only bytes committed by Execute. */
+static uint32_t m_data_committed_offset;
+static uint32_t m_data_committed_crc_state = 0xFFFFFFFFu;
 static uint32_t m_write_buffer[SDFU_WRITE_CAPACITY / 4u] __attribute__((aligned(4)));
 static uint8_t m_tx_buffer[24];
 static uint8_t m_tx_length;
@@ -71,9 +74,14 @@ static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t length)
     return crc;
 }
 
+static uint32_t crc32_value_for_state(uint32_t state)
+{
+    return state ^ 0xFFFFFFFFu;
+}
+
 static uint32_t crc32_value(void)
 {
-    return m_data_crc_state ^ 0xFFFFFFFFu;
+    return crc32_value_for_state(m_data_crc_state);
 }
 
 static void tx_try(void)
@@ -126,8 +134,8 @@ static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t 
     }
     else
     {
-        info->offset = m_data_offset;
-        info->crc32 = crc32_value();
+        info->offset = m_data_committed_offset;
+        info->crc32 = crc32_value_for_state(m_data_committed_crc_state);
     }
     return true;
 }
@@ -151,18 +159,26 @@ static bool backend_create(void *context, uint8_t type, uint32_t size)
      * aligned unless this is the final object. */
     if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started ||
         (size == 0u) || (size > SDFU_DATA_OBJECT_SIZE) ||
-        (m_data_offset > m_total_image_size))
+        (m_data_committed_offset > m_total_image_size))
         return false;
-    remaining = m_total_image_size - m_data_offset;
+    remaining = m_total_image_size - m_data_committed_offset;
     if (size > remaining) return false;
     page_size = NRF_FICR->CODEPAGESIZE;
     if ((page_size == 0u) ||
         /* OpenDFU's last-committed offset is page aligned. Refuse to let
          * flash_nrf5x_erase() round an unexpected offset down and erase
          * bytes belonging to a previously committed DATA object. */
-        ((m_data_offset % page_size) != 0u) ||
+        ((m_data_committed_offset % page_size) != 0u) ||
         (((size % page_size) != 0u) && (size != remaining)))
         return false;
+
+    /* Create Object may be a retry after a failed checksum. Discard the
+     * unexecuted tail, restore the committed CRC/offset, and erase only the
+     * current object's pages before accepting replacement Write packets. */
+    flash_nrf5x_flush(false);
+    flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_committed_offset, size);
+    m_data_offset = m_data_committed_offset;
+    m_data_crc_state = m_data_committed_crc_state;
     return true;
 }
 
@@ -303,6 +319,8 @@ static uint8_t start_from_command(void)
     m_total_image_size = total;
     m_data_offset = 0;
     m_data_crc_state = 0xFFFFFFFFu;
+    m_data_committed_offset = 0;
+    m_data_committed_crc_state = 0xFFFFFFFFu;
     m_update_started = 1;
     return KURO_SDFU_RESULT_SUCCESS;
 }
@@ -340,6 +358,11 @@ static uint8_t backend_execute(void *context, uint8_t type, uint32_t size)
          * the Nordic Execute success response has physically left USB CDC. */
         m_activation_pending = 1;
     }
+
+    /* Only Execute commits an object. A later Create after a failed checksum
+     * must be able to roll back to this exact offset and CRC. */
+    m_data_committed_offset = m_data_offset;
+    m_data_committed_crc_state = m_data_crc_state;
     return KURO_SDFU_RESULT_SUCCESS;
 }
 
@@ -436,6 +459,8 @@ static bool backend_abort(void *context, uint8_t type)
     m_total_image_size = 0;
     m_data_offset = 0;
     m_data_crc_state = 0xFFFFFFFFu;
+    m_data_committed_offset = 0;
+    m_data_committed_crc_state = 0xFFFFFFFFu;
     return true;
 }
 
