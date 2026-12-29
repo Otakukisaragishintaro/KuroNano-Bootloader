@@ -149,17 +149,19 @@ static bool start_from_command(void)
     dfu_start_packet_t start;
     dfu_update_packet_t packet;
     uint32_t total;
+    uint64_t total_wide;
     uint32_t result;
     uint32_t dummy_init_word = 0;
 
     if (!kuro_nordic_init_parse(m_command, m_command_received, &init))
         return false;
 
-    total = init.sd_size + init.bl_size + init.app_size;
-    if ((total == 0) || (total < init.sd_size) ||
-        (total < init.bl_size) || (total < init.app_size) ||
+    total_wide = (uint64_t)init.sd_size + (uint64_t)init.bl_size +
+                 (uint64_t)init.app_size;
+    if ((total_wide == 0) || (total_wide > UINT32_MAX) ||
         (init.bl_size > SDFU_BOOTLOADER_LIMIT))
         return false;
+    total = (uint32_t)total_wide;
 
     memset(&start, 0, sizeof(start));
     start.sd_image_size = init.sd_size;
