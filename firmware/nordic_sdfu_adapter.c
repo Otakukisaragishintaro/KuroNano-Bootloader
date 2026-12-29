@@ -127,15 +127,23 @@ static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t 
     info->remaining_size = 0u;
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
-        info->offset = m_command_committed_size;
-        info->crc32 = m_command_committed_crc32;
+        info->offset = m_command_received;
+        info->crc32 = crc32_value_for_state(
+            crc32_update(0xFFFFFFFFu, m_command, m_command_received));
+        info->committed_offset = m_command_committed_size;
+        info->committed_crc32 = m_command_committed_crc32;
+        if (m_command_received <= m_command_size)
+            info->remaining_size = m_command_size - m_command_received;
     }
     else
     {
-        info->offset = m_data_committed_offset;
-        info->crc32 = crc32_value_for_state(m_data_committed_crc_state);
-        if (m_update_started && m_data_committed_offset <= m_total_image_size)
-            info->remaining_size = m_total_image_size - m_data_committed_offset;
+        info->offset = m_data_offset;
+        info->crc32 = crc32_value_for_state(m_data_crc_state);
+        info->committed_offset = m_data_committed_offset;
+        info->committed_crc32 =
+            crc32_value_for_state(m_data_committed_crc_state);
+        if (m_update_started && m_data_offset <= m_total_image_size)
+            info->remaining_size = m_total_image_size - m_data_offset;
     }
     return true;
 }
