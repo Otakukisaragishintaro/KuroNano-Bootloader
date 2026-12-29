@@ -1,4 +1,7 @@
 #include "nordic_sdfu_adapter.h"
+#include "nordic_init_parser.h"
+#include "nordic_sdfu_object.h"
+#include "nordic_sdfu_wire.h"
 
 #include <string.h>
 #include "dfu.h"
