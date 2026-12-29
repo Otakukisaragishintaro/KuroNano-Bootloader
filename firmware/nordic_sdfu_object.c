@@ -244,6 +244,11 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         break;
     }
     case KURO_SDFU_OP_WRITE:
+        if (req.payload_length == 0 ||
+            (s->selected && s->object_type == KURO_SDFU_OBJECT_DATA &&
+             (req.payload_length & 3u) != 0u))
+            return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
+
         /* OpenDFU resumes a committed object boundary by selecting the object,
          * re-sending Execute, then continuing with Write without another
          * Create. Re-open that next object lazily on its first resumed Write. */
@@ -253,7 +258,8 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             if (resume_size > s->selected_remaining_size)
                 resume_size = s->selected_remaining_size;
             if (resume_size == 0u ||
-                resume_size > UINT32_MAX - s->committed_offset)
+                resume_size > UINT32_MAX - s->committed_offset ||
+                req.payload_length > resume_size)
                 return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
             if (s->backend.create == NULL ||
                 !s->backend.create(s->backend.context, s->object_type, resume_size))
@@ -270,10 +276,10 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
          * backend for a stale write result when its callback was never run. */
         if (!s->created)
             return fail(req.opcode, KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED, out, cap);
-        if (req.payload_length == 0 || s->offset > s->object_end ||
+        if (s->offset > s->object_end ||
             req.payload_length > s->object_end - s->offset ||
             (s->object_type == KURO_SDFU_OBJECT_DATA &&
-             (((s->offset & 3u) != 0) || ((req.payload_length & 3u) != 0))))
+             (s->offset & 3u) != 0u))
             return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
         if (s->backend.write == NULL)
             return fail(req.opcode, KURO_SDFU_RESULT_OPERATION_FAILED, out, cap);
