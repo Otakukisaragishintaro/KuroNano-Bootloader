@@ -138,4 +138,14 @@ replace_once(
     err_code = hci_mem_pool_close();'''
 )
 
+replace_once(
+    "lib/sdk/components/libraries/hci/hci_transport.c",
+    '''                        m_tx_done_result_code = HCI_TRANSPORT_TX_DONE_SUCCESS;
+                        tx_sm_event_handle(TX_EVENT_VALID_RX_ACK);''',
+    '''                        m_tx_done_result_code = HCI_TRANSPORT_TX_DONE_SUCCESS;
+                        tx_sm_event_handle(TX_EVENT_VALID_RX_ACK);
+                        if (m_raw_tx_done_handler != NULL)
+                            m_raw_tx_done_handler();'''
+)
+
 print("Added optional raw-SLIP hooks while retaining the existing HCI/SLIP reader and default HCI path.")
