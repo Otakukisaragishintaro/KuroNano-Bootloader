@@ -22,6 +22,8 @@ typedef struct {
 typedef struct {
     bool (*select)(void *context, uint8_t type, kuro_sdfu_object_info_t *info);
     bool (*create)(void *context, uint8_t type, uint32_t size);
+    /* Precise Nordic result when backend resource/state preparation fails. */
+    uint8_t (*create_failure_result)(void *context);
     bool (*write)(void *context, uint8_t type, uint32_t offset,
                   const uint8_t *data, size_t length);
     /* Optional precise Nordic result for a failed synchronous write. */
