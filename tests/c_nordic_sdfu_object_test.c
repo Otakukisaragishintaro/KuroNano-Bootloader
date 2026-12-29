@@ -184,5 +184,24 @@ int main(void)
         assert(send(&s, execute, sizeof(execute), r) == 3);
         assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
     }
+
+    /* A new Nordic Set-PRN transaction must be able to recover from an
+       interrupted object that was created but never executed. The adapter
+       performs this boundary by resetting the object session before it
+       accepts the next transaction. */
+    memset(&mock, 0, sizeof(mock));
+    kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
+    assert(send(&s, create_data, sizeof(create_data), r) == 3);
+    assert(s.created);
+    kuro_sdfu_object_session_reset(&s);
+    assert(!s.created && !s.selected);
+    assert(mock.aborts == 1);
+    kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
+    assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+    assert(send(&s, create_data, sizeof(create_data), r) == 3);
+    assert(s.created);
+
     return 0;
 }
