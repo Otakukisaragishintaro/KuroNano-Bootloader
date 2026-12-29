@@ -44,7 +44,7 @@ jobs:
 
       - name: Build stock nice!nano bootloader with minimal KuroNano changes
         run: |
-          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT
+          cmake -S upstream -B build -G Ninja -DBOARD=nice_nano -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DTOOLCHAIN_C_FLAGS=-DENABLE_APPROTECT
           cmake --build build --parallel 2
 
       - name: Generate and verify protected HEX and UF2
@@ -57,7 +57,7 @@ jobs:
           from pathlib import Path
           from intelhex import IntelHex
           import struct
-          hex_image = IntelHex("kuro_nano_bootloader-0.11.0_s140_6.1.1.hex")
+          import json\n          compile_commands = json.loads(Path("build/compile_commands.json").read_text())\n          main_commands = [entry["command"] for entry in compile_commands if entry["file"].endswith("/src/main.c")]\n          assert main_commands and all("ENABLE_APPROTECT" in command for command in main_commands), "APPROTECT compile-time default is not enabled"\n          main_source = Path("upstream/src/main.c").read_text()\n          assert "static void approtect_uicr_enable(void)" in main_source\n          assert "approtect_uicr_enable();" in main_source\n          assert main_source.index("approtect_uicr_enable();") < main_source.index("board_init")\n          hex_image = IntelHex("kuro_nano_bootloader-0.11.0_s140_6.1.1.hex")
           assert hex_image.gets(0x10001208, 4) == bytes((0x00, 0xFF, 0xFF, 0xFF))
           uf2_path = Path("kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2")
           raw = uf2_path.read_bytes()
@@ -74,7 +74,7 @@ jobs:
           assert '"CURRENT UF2"' not in ghostfat
           assert "generate the UF2 file data on-the-fly" not in ghostfat
           assert "memcpy(bl->data, (void *)addr" not in ghostfat
-          print(f"Verified {len(blocks)} UF2 blocks; HEX APPROTECT=0xFFFFFF00; CURRENT.UF2 omitted.")
+          print(f"Verified {len(blocks)} UF2 blocks; APPROTECT compile-time enabled, first-boot UICR lock present, HEX UICR=0xFFFFFF00; CURRENT.UF2 omitted.")
           PY
 
       - name: Upload temporary firmware
