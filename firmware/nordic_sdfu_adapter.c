@@ -8,6 +8,7 @@
 #include "dfu_init.h"
 #include "dfu_types.h"
 #include "hci_transport.h"
+#include "hci_slip.h"
 #include "tusb.h"
 #include "nrf_error.h"
 #include "nrf.h"
@@ -413,26 +414,30 @@ static void terminal_response_complete(void)
 void kuro_nordic_sdfu_cdc_tx_complete(void)
 {
     uint32_t flushed;
-    if (!m_terminal_response_queued)
-        return;
-
-    if (m_terminal_transfer_inflight)
+    if (m_terminal_response_queued)
     {
-        terminal_response_complete();
-        return;
+        if (m_terminal_transfer_inflight)
+        {
+            terminal_response_complete();
+        }
+        else
+        {
+            /* A previous CDC transfer may have been active when the response
+             * was queued. Start the queued response now and wait for its own
+             * completion. If nothing remains, the response was already part
+             * of the completed transfer and it is safe to proceed. */
+            flushed = tud_cdc_n_write_flush(0);
+            if (flushed != 0)
+                m_terminal_transfer_inflight = 1;
+            else
+                terminal_response_complete();
+        }
     }
 
-    /* A previous CDC transfer may have been active when the response was
-     * queued. Start the queued response now and wait for its own completion.
-     * If nothing remains, the response was already part of the completed
-     * transfer and it is safe to proceed. */
-    flushed = tud_cdc_n_write_flush(0);
-    if (flushed != 0)
-    {
-        m_terminal_transfer_inflight = 1;
-        return;
-    }
-    terminal_response_complete();
+    /* hci_slip_write() can fill TinyUSB's CDC FIFO before a whole SLIP frame
+     * is queued. Continue it after each USB IN completion; otherwise TX_DONE
+     * never fires and the Nordic host waits forever for the response. */
+    hci_slip_tx_continue();
 }
 
 void kuro_nordic_sdfu_tx_available(void)
