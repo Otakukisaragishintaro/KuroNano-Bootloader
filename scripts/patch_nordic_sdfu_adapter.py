@@ -71,69 +71,40 @@ replace_once(
 )
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu.h",
-    '''/* Direct Nordic SDFU state transition after its INIT metadata has been prevalidated. */
-uint32_t dfu_nordic_init_complete(void);
-uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
-    '''/* Direct data-object write bridge for Nordic USB SDFU. */
+    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
+    '''/* Nordic SDFU wrapper around the native Adafruit/Nordic data handler. */
 uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length);
 
 uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);'''
 )
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
-    '''/* Nordic INIT metadata is parsed and validated by the adapter rather than
- * copied into Adafruit's legacy 128-byte INIT packet buffer. The start handler
- * prepares the staging area and leaves the DFU state at RDY; complete the
- * equivalent legacy transition here before accepting DATA objects. */
-uint32_t dfu_nordic_init_complete(void)
-{
-    if (m_dfu_state != DFU_STATE_RDY)
-        return NRF_ERROR_INVALID_STATE;
-
-    if (IMAGE_WRITE_IN_PROGRESS())
-        return NRF_ERROR_INVALID_STATE;
-
-    m_data_received = 0;
-    m_dfu_state = DFU_STATE_RX_DATA_PKT;
-    return NRF_SUCCESS;
-}
-
-uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
+    '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
 {''',
-    '''/* Nordic SDFU data writes are already framed and bounded by the Nordic
- * Object layer. Keep the Adafruit page-cache and image state/validator, but
- * bypass the legacy packet handler's non-final NRF_ERROR_INVALID_LENGTH
- * return convention and its unrelated packet callback machinery. */
+    '''/* Route Nordic object writes through the native DFU data handler. Nordic
+ * OpenDFU treats NRF_ERROR_INVALID_LENGTH as the normal result for a
+ * non-final image packet; the object protocol itself reports WRITE success
+ * unless the underlying native handler returns a real error. */
 uint32_t dfu_nordic_data_write(uint32_t offset, uint32_t * p_data, uint32_t data_length)
 {
-    uint32_t err_code;
+    dfu_update_packet_t packet;
+    uint32_t result;
 
     if ((p_data == NULL) || (data_length == 0u) ||
         ((data_length & 3u) != 0u) ||
-        (((uintptr_t)p_data & 3u) != 0u) ||
         (offset != m_data_received))
         return NRF_ERROR_INVALID_PARAM;
 
-    if (m_dfu_state != DFU_STATE_RX_DATA_PKT)
-        return NRF_ERROR_INVALID_STATE;
+    memset(&packet, 0, sizeof(packet));
+    packet.packet_type = DATA_PACKET;
+    packet.params.data_packet.p_data_packet = p_data;
+    packet.params.data_packet.packet_length = data_length / sizeof(uint32_t);
 
-    if ((m_data_received > m_image_size) ||
-        (data_length > (m_image_size - m_data_received)))
-        return NRF_ERROR_DATA_SIZE;
-
-    /* Keep the same peer-activity timeout and data-completion callback
-     * semantics as dfu_data_pkt_handle(). The callback is part of the legacy
-     * bank module contract even though Nordic SDFU does not wait on it. */
-    err_code = dfu_timer_restart();
-    if (err_code != NRF_SUCCESS)
-        return err_code;
-
-    flash_nrf5x_write(DFU_BANK_0_REGION_START + m_data_received,
-                      p_data, data_length, false);
-    pstorage_callback_handler(mp_storage_handle_active, PSTORAGE_STORE_OP_CODE,
-                               NRF_SUCCESS, (uint8_t *)p_data, data_length);
-    m_data_received += data_length;
-    return NRF_SUCCESS;
+    result = dfu_data_pkt_handle(&packet);
+    /* The upstream serial transport deliberately ignores this return value
+     * for DATA_PACKET because the legacy handler uses INVALID_LENGTH to mean
+     * "more image bytes are expected". Preserve that exact behavior here. */
+    return (result == NRF_ERROR_INVALID_LENGTH) ? NRF_SUCCESS : result;
 }
 
 uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
