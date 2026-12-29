@@ -164,10 +164,15 @@ int main(void)
     assert(s.offset == 0 && mock.offset == 0);
     assert(s.crc_state == 0xFFFFFFFFu);
     assert(mock.creates == 2);
-    /* Firmware data remains word-aligned even though command objects do not. */
-    assert(send(&s, write_unaligned_data, sizeof(write_unaligned_data), r) == 3);
-    assert(r[2] == KURO_SDFU_RESULT_INVALID_PARAMETER);
-    assert(mock.writes == 0);
+    /* Firmware data remains word-aligned even though command objects do not.
+       Verify the malformed packet does not reach the backend; earlier valid
+       writes in this same object have already incremented the counter. */
+    {
+        unsigned writes_before = mock.writes;
+        assert(send(&s, write_unaligned_data, sizeof(write_unaligned_data), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_INVALID_PARAMETER);
+        assert(mock.writes == writes_before);
+    }
     assert(send(&s, write_a, sizeof(write_a), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, write_b, sizeof(write_b), r) == 0);
