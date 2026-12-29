@@ -33,6 +33,7 @@ typedef struct {
     bool created;
     uint8_t object_type;
     uint32_t object_size;
+    uint32_t object_end;
     uint32_t offset;
     uint32_t crc_state;
     uint16_t prn;
