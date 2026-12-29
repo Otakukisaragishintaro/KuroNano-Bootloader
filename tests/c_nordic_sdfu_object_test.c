@@ -7,6 +7,7 @@ typedef struct {
     uint8_t bytes[64];
     uint32_t size;
     uint32_t offset;
+    uint32_t committed_offset;
     uint32_t object_start;
     unsigned creates, writes, executes, aborts;
     uint8_t execute_result;
@@ -17,14 +18,17 @@ static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
     mock_t *m = ctx;
     (void)type;
     info->max_size = 64;
-    info->offset = m->offset;
+    info->offset = m->committed_offset;
     info->crc32 = 0;
     return true;
 }
 static bool mock_create(void *ctx, uint8_t type, uint32_t size)
 {
     mock_t *m = ctx; (void)type;
-    m->size = size; m->object_start = m->offset; ++m->creates; return true;
+    /* A new Create discards any data written since the last Execute. */
+    m->offset = m->committed_offset;
+    m->size = size; m->object_start = m->committed_offset;
+    ++m->creates; return true;
 }
 static bool mock_write(void *ctx, uint8_t type, uint32_t offset,
                        const uint8_t *data, size_t length)
@@ -41,6 +45,7 @@ static uint8_t mock_execute(void *ctx, uint8_t type, uint32_t size)
         return KURO_SDFU_RESULT_INVALID_PARAMETER;
     if (m->execute_result != 0u) return m->execute_result;
     ++m->executes;
+    m->committed_offset = m->offset;
     return KURO_SDFU_RESULT_SUCCESS;
 }
 static bool mock_abort(void *ctx, uint8_t type)
@@ -124,7 +129,14 @@ int main(void)
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
     assert(kuro_sdfu_read_u32_le(r + 3) == 64);
     assert(send(&s, create_data, sizeof(create_data), r) == 3);
-    assert(mock.creates == 1);
+    /* Simulate a partial WRITE followed by OpenDFU's checksum-failure retry:
+       Create must rewind both the protocol offset and backend write pointer. */
+    assert(send(&s, write_a, sizeof(write_a), r) == 0);
+    assert(s.offset == 4 && mock.offset == 4);
+    assert(send(&s, create_data, sizeof(create_data), r) == 3);
+    assert(s.offset == 0 && mock.offset == 0);
+    assert(s.crc_state == 0xFFFFFFFFu);
+    assert(mock.creates == 2);
     /* Firmware data remains word-aligned even though command objects do not. */
     assert(send(&s, write_unaligned_data, sizeof(write_unaligned_data), r) == 3);
     assert(r[2] == KURO_SDFU_RESULT_OPERATION_FAILED);
@@ -138,7 +150,7 @@ int main(void)
     assert(kuro_sdfu_read_u32_le(r + 3) == 12);
     assert(send(&s, write_d, sizeof(write_d), r) == 0);
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
-    assert(mock.writes == 4);
+    assert(mock.writes == 5);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
     assert(kuro_sdfu_read_u32_le(r + 3) == 16);
     assert(kuro_sdfu_read_u32_le(r + 7) == 0x094C80F1u);
@@ -224,6 +236,11 @@ int main(void)
         assert(send(&s, execute, sizeof(execute), r) == 3);
         assert(r[2] == KURO_SDFU_RESULT_OPERATION_FAILED);
         assert(s.created);
+        /* Failed Execute leaves the object uncommitted; Create retries from
+           the previous committed boundary rather than the failed tail. */
+        assert(send(&s, create_command, sizeof(create_command), r) == 3);
+        assert(s.offset == 0 && mock.offset == 0);
+        assert(s.crc_state == 0xFFFFFFFFu);
     }
 
     return 0;
