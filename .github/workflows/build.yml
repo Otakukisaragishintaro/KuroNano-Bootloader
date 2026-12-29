@@ -33,6 +33,8 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_init_parser.c tests/c_nordic_init_parser_test.c -o /tmp/nordic_init_parser_test
           /tmp/nordic_init_parser_test
           cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_sdfu_wire.c tests/c_nordic_sdfu_wire_test.c -o /tmp/nordic_sdfu_wire_test
+          cc -std=c11 -Wall -Wextra -Werror -Ifirmware firmware/nordic_sdfu_wire.c firmware/nordic_sdfu_object.c tests/c_nordic_sdfu_object_test.c -o /tmp/nordic_sdfu_object_test
+          /tmp/nordic_sdfu_object_test
           /tmp/nordic_sdfu_wire_test
       - name: Checkout Adafruit bootloader 0.11.0
         run: |
