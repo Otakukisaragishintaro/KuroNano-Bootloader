@@ -184,3 +184,10 @@ Consequently, the next implementation step is not a separate Nordic transport ca
 ## Nordic serial handshake detail
 
 The host-side interoperability reference confirms the initial command sequence: Set PRN (`02` + 16-bit little-endian interval), then Get Serial MTU (`07`). The MTU response payload is a 16-bit little-endian wire MTU. The host computes its maximum unencoded firmware-data payload as `floor(wire_mtu / 2) - 2`, then rounds down to a multiple of four. This is important because it ensures SLIP worst-case expansion, framing, the Write opcode byte, and the flash word alignment fit the negotiated transport size. The bootloader should advertise a conservative MTU that fits its static RX/TX buffers rather than the USB CDC FIFO size.
+
+
+## Firmware wire codec milestone
+
+Added `firmware/nordic_sdfu_wire.[ch]` and `tests/c_nordic_sdfu_wire_test.c`. The C module validates complete decoded request lengths and component type selectors, exposes little-endian helpers, and builds bounded Nordic response frames. It recognizes the Nordic opcodes used by the serial transport (protocol version, Create, Set PRN, Checksum, Execute, Select, Get MTU, Write, Ping, Abort). Write requests are rejected unless their data portion is non-empty and word-aligned.
+
+The strict C test is now part of the ARM build workflow's host-test stage. This is deliberately only a wire codec: it does not yet implement object lifecycle, CRC accumulation, flash writes, init-packet-to-Adafruit-DFU adaptation, asynchronous completion, response transmission, or HCI coexistence. No claim of Nordic Programmer compatibility should be made until those layers are integrated and tested on hardware.
