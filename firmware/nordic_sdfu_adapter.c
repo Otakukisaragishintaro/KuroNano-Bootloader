@@ -384,22 +384,37 @@ static void session_init(void)
         .serial_mtu = SDFU_SERIAL_MTU
     };
     kuro_sdfu_object_session_init(&m_session, &backend);
-    m_session_active = 1;
 }
 
 bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 {
     uint8_t response[24];
     size_t response_length;
+    bool transient_probe = false;
+    bool set_prn = (packet != NULL) && (length == 3u) &&
+                   (packet[0] == KURO_SDFU_OP_SET_PRN);
 
-    if (!m_session_active)
+    /* Nordic's serial transport sends Set PRN once when opening a transport,
+     * before GetSerialMTU and before the first Select Object. Treat it as the
+     * real transaction boundary even if earlier ProtocolVersion/Ping/info
+     * probes already initialized a temporary command session. This is what
+     * lets a second DFU task on the same still-open CDC connection discard an
+     * interrupted command/data object instead of inheriting created=true. */
+    if (set_prn)
     {
-        /* Nordic Programmer may query Protocol Version before configuring
-         * PRN. Intercept that one-byte command as well as the three-byte PRN
-         * command; neither is a valid HCI packet header. */
+        if (m_session_active)
+            kuro_sdfu_object_session_reset(&m_session);
+        session_init();
+        m_session_active = 1;
+    }
+    else if (!m_session_active)
+    {
+        /* Protocol/info/Ping probes can precede Set PRN. They are stateless:
+         * answer them without making them the owner of the later DFU session. */
         if (!kuro_sdfu_is_session_start(packet, length))
             return false;
         session_init();
+        transient_probe = true;
     }
 
     response_length = kuro_sdfu_object_process(&m_session, packet, length,
@@ -416,6 +431,8 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
 
     if ((length == 1u) && (packet[0] == KURO_SDFU_OP_ABORT))
         m_session_active = 0;
+    else if (transient_probe)
+        memset(&m_session, 0, sizeof(m_session));
     return true;
 }
 
