@@ -38,8 +38,10 @@ jobs:
           /tmp/nordic_sdfu_wire_test
       - name: Checkout Adafruit bootloader 0.11.0
         run: |
-          git clone --branch 0.11.0 --depth 1 --recurse-submodules https://github.com/adafruit/Adafruit_nRF52_Bootloader.git upstream
-          git -C upstream submodule update --init --recursive
+          git clone --branch 0.11.0 --depth 1 https://github.com/adafruit/Adafruit_nRF52_Bootloader.git upstream
+          # Only the four top-level submodules used by this nRF52840 build.
+          # TinyUSB's nested MCU examples and vendor SDKs are not part of this target.
+          git -C upstream submodule update --init --depth 1 lib/tinyusb lib/nrfx lib/uf2 lib/tinycrypt
       - name: Apply customization
         run: |
           cp scripts/hide_current_uf2.py upstream/scripts_hide_current_uf2.py
