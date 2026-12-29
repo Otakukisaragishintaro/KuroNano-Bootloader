@@ -62,6 +62,7 @@ static uint8_t m_reset_pending;
 static uint8_t m_terminal_response_queued;
 static uint8_t m_terminal_transfer_inflight;
 static uint8_t m_last_write_result = KURO_SDFU_RESULT_OPERATION_FAILED;
+static uint8_t m_last_create_result = KURO_SDFU_RESULT_OPERATION_FAILED;
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t length)
 {
@@ -152,46 +153,92 @@ static bool backend_create(void *context, uint8_t type, uint32_t size)
 {
     uint32_t remaining;
     uint32_t page_size;
+    uint32_t rewind_result;
     (void)context;
+    m_last_create_result = KURO_SDFU_RESULT_OPERATION_FAILED;
+
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
-        if ((size == 0u) || (size > sizeof(m_command)) ||
-            (m_command_committed_size != 0u))
+        if ((size == 0u) || (size > sizeof(m_command)))
+        {
+            m_last_create_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
             return false;
+        }
+        if (m_command_committed_size != 0u)
+        {
+            m_last_create_result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+            return false;
+        }
         m_command_size = size;
         m_command_received = 0;
         memset(m_command, 0, sizeof(m_command));
         return true;
     }
 
-    /* Match Nordic OpenDFU's data-object constraints: non-empty, bounded by
-     * DATA_OBJECT_MAX_SIZE, inside the declared firmware image, and page
-     * aligned unless this is the final object. */
-    if ((type != KURO_SDFU_OBJECT_DATA) || !m_update_started ||
-        (size == 0u) || (size > SDFU_DATA_OBJECT_SIZE) ||
-        (m_data_committed_offset > m_total_image_size))
+    if (type != KURO_SDFU_OBJECT_DATA)
+    {
+        m_last_create_result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
         return false;
+    }
+    if (!m_update_started)
+    {
+        m_last_create_result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        return false;
+    }
+    if ((size == 0u) || (size > SDFU_DATA_OBJECT_SIZE))
+    {
+        m_last_create_result = KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
+        return false;
+    }
+    if (m_data_committed_offset > m_total_image_size)
+    {
+        m_last_create_result = KURO_SDFU_RESULT_OPERATION_FAILED;
+        return false;
+    }
     remaining = m_total_image_size - m_data_committed_offset;
-    if (size > remaining) return false;
-    page_size = NRF_FICR->CODEPAGESIZE;
-    if ((page_size == 0u) ||
-        /* OpenDFU's last-committed offset is page aligned. Refuse to let
-         * flash_nrf5x_erase() round an unexpected offset down and erase
-         * bytes belonging to a previously committed DATA object. */
-        ((m_data_committed_offset % page_size) != 0u) ||
-        (((size % page_size) != 0u) && (size != remaining)))
+    if (size > remaining)
+    {
+        m_last_create_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
         return false;
+    }
+    page_size = NRF_FICR->CODEPAGESIZE;
+    if (page_size == 0u)
+    {
+        m_last_create_result = KURO_SDFU_RESULT_OPERATION_FAILED;
+        return false;
+    }
+    /* OpenDFU's last-committed offset is page aligned. Refuse to let
+     * flash_nrf5x_erase() round an unexpected offset down and erase bytes
+     * belonging to a previously committed DATA object. */
+    if (((m_data_committed_offset % page_size) != 0u) ||
+        (((size % page_size) != 0u) && (size != remaining)))
+    {
+        m_last_create_result = KURO_SDFU_RESULT_INVALID_PARAMETER;
+        return false;
+    }
 
     /* Create Object may be a retry after a failed checksum. Discard the
      * unexecuted tail, restore the committed CRC/offset, and erase only the
      * current object's pages before accepting replacement Write packets. */
     flash_nrf5x_flush(false);
-    if (dfu_nordic_data_rewind(m_data_committed_offset) != NRF_SUCCESS)
+    rewind_result = dfu_nordic_data_rewind(m_data_committed_offset);
+    if (rewind_result != NRF_SUCCESS)
+    {
+        m_last_create_result = (rewind_result == NRF_ERROR_INVALID_STATE)
+            ? KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED
+            : KURO_SDFU_RESULT_OPERATION_FAILED;
         return false;
+    }
     flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_committed_offset, size);
     m_data_offset = m_data_committed_offset;
     m_data_crc_state = m_data_committed_crc_state;
     return true;
+}
+
+static uint8_t backend_create_failure_result(void *context)
+{
+    (void)context;
+    return m_last_create_result;
 }
 
 static bool backend_write(void *context, uint8_t type, uint32_t offset,
@@ -495,6 +542,7 @@ static void session_init(void)
     const kuro_sdfu_backend_t backend = {
         .select = backend_select,
         .create = backend_create,
+        .create_failure_result = backend_create_failure_result,
         .write = backend_write,
         .write_failure_result = backend_write_failure_result,
         .execute = backend_execute,
