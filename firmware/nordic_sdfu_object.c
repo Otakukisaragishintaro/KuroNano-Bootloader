@@ -37,6 +37,27 @@ static bool valid_type(uint8_t type)
     return type == KURO_SDFU_OBJECT_COMMAND || type == KURO_SDFU_OBJECT_DATA;
 }
 
+static bool supported_opcode(uint8_t opcode)
+{
+    switch (opcode) {
+    case KURO_SDFU_OP_PROTOCOL_VERSION:
+    case KURO_SDFU_OP_CREATE_OBJECT:
+    case KURO_SDFU_OP_SET_PRN:
+    case KURO_SDFU_OP_CHECKSUM:
+    case KURO_SDFU_OP_EXECUTE:
+    case KURO_SDFU_OP_SELECT_OBJECT:
+    case KURO_SDFU_OP_GET_SERIAL_MTU:
+    case KURO_SDFU_OP_WRITE:
+    case KURO_SDFU_OP_PING:
+    case KURO_SDFU_OP_GET_HARDWARE_VERSION:
+    case KURO_SDFU_OP_GET_FIRMWARE_VERSION:
+    case KURO_SDFU_OP_ABORT:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void kuro_sdfu_object_session_init(kuro_sdfu_object_session_t *s,
                                    const kuro_sdfu_backend_t *backend)
 {
@@ -87,8 +108,14 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
     uint8_t payload[RESPONSE_MAX_PAYLOAD];
     uint8_t result = KURO_SDFU_RESULT_SUCCESS;
     size_t payload_len = 0;
-    if (s == NULL || out == NULL ||
-        !kuro_sdfu_request_parse(packet, length, &req)) return 0;
+    if (s == NULL || out == NULL) return 0;
+    if (!kuro_sdfu_request_parse(packet, length, &req))
+    {
+        if (packet == NULL || length == 0) return 0;
+        return fail(packet[0], supported_opcode(packet[0]) ?
+                    KURO_SDFU_RESULT_INVALID_PARAMETER :
+                    KURO_SDFU_RESULT_OP_CODE_NOT_SUPPORTED, out, cap);
+    }
 
     switch (req.opcode) {
     case KURO_SDFU_OP_PROTOCOL_VERSION:
