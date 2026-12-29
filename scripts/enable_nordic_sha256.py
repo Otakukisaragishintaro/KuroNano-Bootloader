@@ -196,8 +196,17 @@ replace_once(
 replace_once(
     "firmware/nordic_sdfu_adapter.c",
     '''    if ((page_size == 0u) ||
+        /* OpenDFU's last-committed offset is page aligned. Refuse to let
+         * flash_nrf5x_erase() round an unexpected offset down and erase
+         * bytes belonging to a previously committed DATA object. */
+        ((m_data_offset % page_size) != 0u) ||
         (((size % page_size) != 0u) && (size != remaining)))
         return false;
+
+    /* Keep the legacy flash cache coherent across Abort/retry, then prepare
+     * only the pages covered by this Nordic object. */
+    flash_nrf5x_flush(false);
+    flash_nrf5x_erase(DFU_BANK_0_REGION_START + m_data_offset, size);
     return true;''',
     '''    if ((page_size == 0u) ||
         (((size % page_size) != 0u) && (size != remaining)))
