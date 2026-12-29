@@ -193,12 +193,11 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             !s->backend.execute(s->backend.context, s->object_type, s->object_size)) {
             result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
         } else {
+            /* Nordic keeps the data object selected across Execute calls.
+             * The offset and CRC are cumulative across all data chunks. */
             s->created = false;
             s->object_size = 0;
             s->object_end = 0;
-            s->selected = false;
-            s->offset = 0;
-            s->crc_state = 0xFFFFFFFFu;
             s->write_count = 0;
             s->prn_pending = false;
         }
