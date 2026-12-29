@@ -72,7 +72,11 @@ replace_once(
 replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu.h",
     '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet);''',
-    '''/* Rewind the native byte counter when OpenDFU recreates an uncommitted object. */
+    '''/* Complete the already-validated Nordic INIT object without feeding it
+ * through the legacy protobuf init-packet parser. */
+uint32_t dfu_nordic_init_complete(void);
+
+/* Rewind the native byte counter when OpenDFU recreates an uncommitted object. */
 uint32_t dfu_nordic_data_rewind(uint32_t offset);
 
 /* Nordic SDFU wrapper around the native Adafruit/Nordic data handler. */
@@ -85,7 +89,30 @@ replace_once(
     "lib/sdk11/components/libraries/bootloader_dfu/dfu_single_bank.c",
     '''uint32_t dfu_data_pkt_handle(dfu_update_packet_t * p_packet)
 {''',
-    '''/* OpenDFU may recreate an object after a failed PRN/explicit checksum.
+    '''/* The Nordic INIT object has already been parsed and validated by the
+ * adapter. Mirror the state/timer transition made by the legacy
+ * dfu_init_pkt_handle() + dfu_init_pkt_complete() path, without re-parsing
+ * the legacy init packet buffer. */
+uint32_t dfu_nordic_init_complete(void)
+{
+    uint32_t err_code;
+
+    if (m_dfu_state != DFU_STATE_RDY)
+        return NRF_ERROR_INVALID_STATE;
+
+    if (IMAGE_WRITE_IN_PROGRESS())
+        return NRF_ERROR_INVALID_STATE;
+
+    err_code = dfu_timer_restart();
+    VERIFY_SUCCESS(err_code);
+
+    m_init_packet_length = 0;
+    m_data_received = 0;
+    m_dfu_state = DFU_STATE_RX_DATA_PKT;
+    return NRF_SUCCESS;
+}
+
+/* OpenDFU may recreate an object after a failed PRN/explicit checksum.
  * Restore the native DFU byte counter to the last Execute-committed offset
  * before the adapter erases and rewrites that object's flash pages. */
 uint32_t dfu_nordic_data_rewind(uint32_t offset)
