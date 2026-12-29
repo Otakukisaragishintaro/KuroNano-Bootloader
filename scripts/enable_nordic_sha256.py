@@ -82,19 +82,16 @@ uint32_t dfu_init_nordic_prevalidate(uint32_t hw_version,
                                      uint32_t image_length,
                                      const uint8_t * image_hash)
 {
-    uint32_t i;
-    uint8_t sd_match = 0;
-    if ((sd_req == NULL) || (image_hash == NULL) ||
-        (sd_req_count == 0) || (sd_req_count > 16) || (image_length == 0))
+    /* OpenDFU must not infer which component may be written from the
+     * currently installed SoftDevice. Keep the target-family guard, but
+     * treat sd_req as informational package metadata only. This permits
+     * standalone Bootloader/SoftDevice updates and intentional cross-version
+     * recovery packages. */
+    (void)sd_req;
+    (void)sd_req_count;
+    if ((image_hash == NULL) || (image_length == 0))
         return NRF_ERROR_INVALID_PARAM;
     if (hw_version != 52u) return NRF_ERROR_FORBIDDEN;
-    for (i = 0; i < sd_req_count; ++i)
-    {
-        if (sd_req[i] > 0xFFFFu) return NRF_ERROR_INVALID_DATA;
-        if ((sd_req[i] == DFU_SOFTDEVICE_ANY) ||
-            (sd_req[i] == SD_FWID_GET(MBR_SIZE))) sd_match = 1;
-    }
-    if (!sd_match) return NRF_ERROR_INVALID_DATA;
     memcpy(m_nordic_expected_hash, image_hash, sizeof(m_nordic_expected_hash));
     m_nordic_expected_image_length = image_length;
     m_nordic_init_pending = 1;
