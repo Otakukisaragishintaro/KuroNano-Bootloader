@@ -95,6 +95,7 @@ int main(void)
     assert(kuro_nordic_init_parse(valid_application,
                                   sizeof(valid_application), &out));
     assert(out.type == KURO_FW_APPLICATION && out.app_size == 4096);
+    assert(out.has_fw_version);
     assert(out.hw_version == 52);
     assert(out.sd_req_count == 2 && out.sd_req[0] == 256 && out.sd_req[1] == 1);
     assert(out.hash_type == 3 && out.hash_length == KURO_NORDIC_SHA256_SIZE);
@@ -142,6 +143,7 @@ int main(void)
         size_t packet_length = build_component_packet(packet, type, 52u, 1u, false, false, 0u);
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.fw_version == 0u);
+        assert(!out.has_fw_version);
     }
     {
         uint8_t packet[256];
@@ -170,6 +172,7 @@ int main(void)
         assert(kuro_nordic_init_parse(packet, packet_length, &out));
         assert(out.type == KURO_FW_APPLICATION);
         assert(out.fw_version == 0xFFFFFFFFu);
+        assert(out.has_fw_version);
         assert(out.hw_version == 52u);
         assert(out.sd_req_count == 1u && out.sd_req[0] == 0u);
         assert(out.is_debug);
