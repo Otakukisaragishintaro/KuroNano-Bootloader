@@ -303,7 +303,8 @@ static uint8_t start_from_command(void)
     }
 
     result = dfu_init_nordic_prevalidate(init.hw_version, init.sd_req,
-                                         init.sd_req_count, total, init.hash);
+                                         init.sd_req_count, total, (uint8_t)init.type,
+                                         init.has_fw_version, init.hash);
     if (result != NRF_SUCCESS)
         return KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
 
