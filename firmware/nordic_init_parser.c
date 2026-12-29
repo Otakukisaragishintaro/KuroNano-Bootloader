@@ -142,7 +142,7 @@ static bool parse_init(const uint8_t *p, size_t n, kuro_nordic_init_t *o)
             if (w != 0 || (seen & bit) || !read_varint(&r, &v)) return false;
             seen |= bit;
             switch (f) {
-            case 1: o->fw_version = v; break;
+            case 1: o->fw_version = v; o->has_fw_version = true; break;
             case 2: o->hw_version = v; break;
             case 4: if (v > KURO_FW_SOFTDEVICE_BOOTLOADER) return false; o->type = (kuro_nordic_fw_type_t)v; break;
             case 5: o->sd_size = v; break;
