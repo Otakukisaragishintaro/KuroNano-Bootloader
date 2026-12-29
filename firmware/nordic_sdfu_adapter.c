@@ -7,6 +7,8 @@
 #include "dfu.h"
 #include "dfu_init.h"
 #include "dfu_types.h"
+#include "app_scheduler.h"
+#include "app_util_platform.h"
 #include "hci_transport.h"
 #include "hci_slip.h"
 #include "tusb.h"
@@ -19,12 +21,25 @@
 #define SDFU_DATA_OBJECT_SIZE 4096u
 #define SDFU_SERIAL_MTU 508u
 #define SDFU_WRITE_CAPACITY 512u
+#define SDFU_RX_QUEUE_DEPTH 4u
+#define SDFU_RX_PACKET_CAPACITY 512u
 /* Match Adafruit's MBR-copy limit: BOOTLOADER_MBR_PARAMS_PAGE_ADDRESS - BOOTLOADER_REGION_START.
  * This includes both the 38 KiB executable and the 2 KiB bootloaderConfig page. */
 #define SDFU_BOOTLOADER_LIMIT DFU_BL_IMAGE_MAX_SIZE
 
 static kuro_sdfu_object_session_t m_session;
-static uint8_t m_session_active;
+static volatile uint8_t m_session_active;
+typedef struct
+{
+    uint16_t length;
+    uint8_t packet[SDFU_RX_PACKET_CAPACITY];
+} sdfu_rx_slot_t;
+static sdfu_rx_slot_t m_rx_queue[SDFU_RX_QUEUE_DEPTH];
+static volatile uint8_t m_rx_head;
+static volatile uint8_t m_rx_tail;
+static volatile uint8_t m_rx_count;
+static volatile uint8_t m_rx_event_scheduled;
+static volatile uint8_t m_rx_session_pending;
 static uint8_t m_command[SDFU_COMMAND_CAPACITY];
 static uint32_t m_command_size;
 static uint32_t m_command_received;
@@ -277,7 +292,7 @@ static uint8_t start_from_command(void)
     /* Nordic INIT was fully parsed and prevalidated above. The start handler
      * prepares the staging area and leaves Adafruit DFU in RDY; transition
      * explicitly to RX_DATA_PKT without using the legacy INIT buffer. */
-    result = dfu_nordic_init_complete();
+    result = dfu_init_pkt_complete();
     if (result != NRF_SUCCESS)
     {
         /* Do not reset before the Execute error response reaches the host. */
@@ -442,7 +457,7 @@ static void session_init(void)
     kuro_sdfu_object_session_init(&m_session, &backend);
 }
 
-bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
+static void process_sdfu_packet(const uint8_t *packet, uint32_t length)
 {
     uint8_t response[24];
     size_t response_length;
@@ -450,12 +465,6 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
     bool set_prn = (packet != NULL) && (length == 3u) &&
                    (packet[0] == KURO_SDFU_OP_SET_PRN);
 
-    /* Nordic's serial transport sends Set PRN once when opening a transport,
-     * before GetSerialMTU and before the first Select Object. Treat it as the
-     * real transaction boundary even if earlier ProtocolVersion/Ping/info
-     * probes already initialized a temporary command session. This is what
-     * lets a second DFU task on the same still-open CDC connection discard an
-     * interrupted command/data object instead of inheriting created=true. */
     if (set_prn)
     {
         if (m_session_active)
@@ -465,10 +474,11 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
     }
     else if (!m_session_active)
     {
-        /* Protocol/info/Ping probes can precede Set PRN. They are stateless:
-         * answer them without making them the owner of the later DFU session. */
-        if (!kuro_sdfu_is_session_start(packet, length))
-            return false;
+        /* The USB callback only queues a frame after seeing a valid session
+         * opener. Keep that decision across all frames queued behind it. */
+        if (!m_rx_session_pending &&
+            !kuro_sdfu_is_session_start(packet, length))
+            return;
         session_init();
         transient_probe = true;
     }
@@ -489,6 +499,101 @@ bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
         m_session_active = 0;
     else if (transient_probe)
         memset(&m_session, 0, sizeof(m_session));
+}
+
+static void process_sdfu_rx_queue(void *p_event_data, uint16_t event_size)
+{
+    (void)p_event_data;
+    (void)event_size;
+
+    for (;;)
+    {
+        uint8_t nested;
+        uint8_t slot;
+        uint16_t length;
+
+        app_util_critical_region_enter(&nested);
+        if (m_rx_count == 0u)
+        {
+            m_rx_event_scheduled = 0;
+            m_rx_session_pending = 0;
+            app_util_critical_region_exit(nested);
+            return;
+        }
+        slot = m_rx_head;
+        length = m_rx_queue[slot].length;
+        app_util_critical_region_exit(nested);
+
+        /* Match Nordic OpenDFU: decode/queue in the transport callback, then
+         * run DFU state changes, timer operations and flash writes from the
+         * application scheduler context. */
+        process_sdfu_packet(m_rx_queue[slot].packet, length);
+
+        app_util_critical_region_enter(&nested);
+        m_rx_head = (uint8_t)((m_rx_head + 1u) % SDFU_RX_QUEUE_DEPTH);
+        --m_rx_count;
+        app_util_critical_region_exit(nested);
+    }
+}
+
+bool kuro_nordic_sdfu_rx(const uint8_t *packet, uint32_t length)
+{
+    uint8_t nested;
+    uint8_t slot;
+    bool opener;
+    bool schedule = false;
+    uint32_t err_code;
+
+    if ((packet == NULL) || (length == 0u) ||
+        (length > SDFU_RX_PACKET_CAPACITY))
+        return false;
+
+    opener = kuro_sdfu_is_session_start(packet, length);
+
+    app_util_critical_region_enter(&nested);
+    if (!m_session_active && !m_rx_session_pending && !opener)
+    {
+        app_util_critical_region_exit(nested);
+        return false;
+    }
+
+    /* Four slots mirror the upstream serial transport's four-buffer queue.
+     * On exhaustion, consume/drop the frame just as the upstream transport
+     * drops a packet when its queue cannot allocate another element. */
+    if (m_rx_count >= SDFU_RX_QUEUE_DEPTH)
+    {
+        app_util_critical_region_exit(nested);
+        return true;
+    }
+
+    slot = m_rx_tail;
+    memcpy(m_rx_queue[slot].packet, packet, length);
+    m_rx_queue[slot].length = (uint16_t)length;
+    m_rx_tail = (uint8_t)((m_rx_tail + 1u) % SDFU_RX_QUEUE_DEPTH);
+    ++m_rx_count;
+
+    if (opener)
+        m_rx_session_pending = 1u;
+    if (!m_rx_event_scheduled)
+    {
+        m_rx_event_scheduled = 1u;
+        schedule = true;
+    }
+    app_util_critical_region_exit(nested);
+
+    if (schedule)
+    {
+        err_code = app_sched_event_put(NULL, 0, process_sdfu_rx_queue);
+        if (err_code != NRF_SUCCESS)
+        {
+            app_util_critical_region_enter(&nested);
+            m_rx_head = m_rx_tail;
+            m_rx_count = 0u;
+            m_rx_event_scheduled = 0u;
+            m_rx_session_pending = 0u;
+            app_util_critical_region_exit(nested);
+        }
+    }
     return true;
 }
 
@@ -582,6 +687,14 @@ void kuro_nordic_sdfu_close(void)
      * update flags into the next CDC connection. */
     memset(&m_session, 0, sizeof(m_session));
     m_session_active = 0;
+    {
+        uint8_t nested;
+        app_util_critical_region_enter(&nested);
+        m_rx_head = m_rx_tail;
+        m_rx_count = 0u;
+        m_rx_session_pending = 0u;
+        app_util_critical_region_exit(nested);
+    }
     m_command_size = 0;
     m_command_received = 0;
     m_total_image_size = 0;
