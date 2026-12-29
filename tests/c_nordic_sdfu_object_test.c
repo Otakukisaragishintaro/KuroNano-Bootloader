@@ -65,6 +65,7 @@ int main(void)
     const uint8_t execute[] = {0x04};
     const uint8_t mtu[] = {0x07};
     const uint8_t set_prn[] = {0x02, 2, 0};
+    const uint8_t abort_cmd[] = {0x0C};
 
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, set_prn, sizeof(set_prn), r) == 3);
@@ -88,6 +89,12 @@ int main(void)
 
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(r[2] != KURO_SDFU_RESULT_SUCCESS);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
+    assert(send(&s, create_data, sizeof(create_data), r) == 3);
+    assert(send(&s, select_data, sizeof(select_data), r) == 3);
+    assert(r[2] == KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED);
+    assert(send(&s, abort_cmd, sizeof(abort_cmd), r) == 3);
+    assert(mock.aborts == 1);
     kuro_sdfu_object_session_reset(&s);
     return 0;
 }
