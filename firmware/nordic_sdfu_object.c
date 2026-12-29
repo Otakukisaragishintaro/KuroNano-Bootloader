@@ -206,8 +206,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
     case KURO_SDFU_OP_ABORT:
         if (s->created && (s->backend.abort == NULL ||
             !s->backend.abort(s->backend.context, s->object_type))) {
-            result = KURO_SDFU_RESULT_OPERATION_FAILED;
-            break;
+            /* Nordic's USB serial Abort is fire-and-forget: the host does not
+             * read a response. Preserve state if the backend could not abort. */
+            return 0;
         }
         s->created = false;
         s->selected = false;
@@ -217,7 +218,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->crc_state = 0xFFFFFFFFu;
         s->write_count = 0;
         s->prn_pending = false;
-        break;
+        /* DfuTransportSerial.abortObject() sends Abort without waiting for a
+         * response. Sending one would poison the next response read. */
+        return 0;
     default:
         result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
         break;
