@@ -117,7 +117,6 @@ def _validate_bootloader(blocks: list[bytearray]) -> None:
 
 
 def build_combined(app_path: Path, boot_path: Path, output_path: Path) -> int:
-    app = _read_package(app_path, APP_BOARD_ID, "APP")
     # Accept the generic nRF52840 app family as well as KuroNano's board-specific ID.
     try:
         app = _read_package(app_path, APP_BOARD_ID, "APP")
