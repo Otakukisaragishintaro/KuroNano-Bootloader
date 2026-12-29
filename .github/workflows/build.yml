@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -132,3 +133,15 @@ jobs:
             --notes-file RELEASE_NOTES.md \
             kuro_nano_bootloader-0.11.0_s140_6.1.1.hex \
             kuro_nano_bootloader-0.11.0_s140_6.1.1.uf2
+
+      - name: Clean up superseded build history
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: KuroNano 0.11.0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          gh run list --limit 100 --json databaseId,workflowName --jq '.[] | select(.databaseId != (env.CURRENT_RUN_ID | tonumber)) | select(.workflowName | test("temporary|KuroNano|kuro"; "i")) | .databaseId' > old-runs.txt
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] && gh run delete "$run_id" --repo "$GITHUB_REPOSITORY" || true
+          done < old-runs.txt
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release%2Ftemporary-stock-kuronano" || true
