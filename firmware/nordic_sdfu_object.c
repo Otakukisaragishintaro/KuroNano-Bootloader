@@ -54,6 +54,7 @@ void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
     s->created = false;
     s->object_type = 0;
     s->object_size = 0;
+    s->object_end = 0;
     s->offset = 0;
     s->crc_state = 0xFFFFFFFFu;
     s->write_count = 0;
@@ -115,9 +116,9 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         /* Nordic Select reports the backend's CRC for already committed bytes. */
         kuro_sdfu_write_u32_le(payload, max_size);
         kuro_sdfu_write_u32_le(payload + 4, info.offset);
-        payload_len = 8;
-        /* The current object CRC is returned by Checksum after selecting.
-         * Keep the reported CRC separately by seeding the internal state. */
+        kuro_sdfu_write_u32_le(payload + 8, info.crc32);
+        payload_len = 12;
+        /* Resume CRC accumulation from the backend's committed prefix. */
         s->crc_state = info.crc32 ^ 0xFFFFFFFFu;
         break;
     }
@@ -137,15 +138,15 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         } else {
             s->created = true;
             s->object_size = size;
-            s->offset = 0;
-            s->crc_state = 0xFFFFFFFFu;
+            s->object_end = s->offset + size;
+            /* Preserve selected offset and CRC for resumable transfers. */
             s->write_count = 0;
         }
         break;
     }
     case KURO_SDFU_OP_WRITE:
         if (!s->created || req.payload_length == 0 ||
-            req.payload_length > s->object_size - s->offset ||
+            s->offset > s->object_end || req.payload_length > s->object_end - s->offset ||
             (s->offset & 3u) != 0 ||
             s->backend.write == NULL ||
             !s->backend.write(s->backend.context, s->object_type, s->offset,
@@ -163,13 +164,14 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         payload_len = 8;
         break;
     case KURO_SDFU_OP_EXECUTE:
-        if (!s->created || s->offset != s->object_size ||
+        if (!s->created || s->offset != s->object_end ||
             s->backend.execute == NULL ||
             !s->backend.execute(s->backend.context, s->object_type, s->object_size)) {
             result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
         } else {
             s->created = false;
             s->object_size = 0;
+            s->object_end = 0;
             s->selected = false;
             s->offset = 0;
             s->crc_state = 0xFFFFFFFFu;
@@ -183,6 +185,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->created = false;
         s->selected = false;
         s->object_size = 0;
+        s->object_end = 0;
         s->offset = 0;
         s->crc_state = 0xFFFFFFFFu;
         s->write_count = 0;
