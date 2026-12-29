@@ -1,0 +1,43 @@
+#include "nordic_sdfu_wire.h"
+
+#include <assert.h>
+#include <string.h>
+
+int main(void)
+{
+    kuro_sdfu_request_t r;
+    uint8_t response[16];
+    const uint8_t set_prn[] = {0x02, 0x10, 0x00};
+    const uint8_t create[] = {0x01, 0x02, 0x00, 0x10, 0x00, 0x00};
+    const uint8_t select[] = {0x06, 0x01};
+    const uint8_t write_ok[] = {0x08, 1, 2, 3, 4};
+    const uint8_t write_bad[] = {0x08, 1, 2, 3};
+    const uint8_t ping[] = {0x09, 0x7A};
+
+    assert(kuro_sdfu_request_parse(set_prn, sizeof(set_prn), &r));
+    assert(r.opcode == KURO_SDFU_OP_SET_PRN && r.payload_length == 2);
+    assert(kuro_sdfu_read_u16_le(r.payload) == 16);
+    assert(kuro_sdfu_request_parse(create, sizeof(create), &r));
+    assert(r.opcode == KURO_SDFU_OP_CREATE_OBJECT);
+    assert(kuro_sdfu_read_u32_le(r.payload + 1) == 4096);
+    assert(kuro_sdfu_request_parse(select, sizeof(select), &r));
+    assert(kuro_sdfu_request_parse(write_ok, sizeof(write_ok), &r));
+    assert(!kuro_sdfu_request_parse(write_bad, sizeof(write_bad), &r));
+    assert(kuro_sdfu_request_parse(ping, sizeof(ping), &r));
+    assert(!kuro_sdfu_request_parse((const uint8_t[]){0x02,0x01}, 2, &r));
+    assert(!kuro_sdfu_request_parse((const uint8_t[]){0x01,0x03,0,0,0,0}, 6, &r));
+    assert(!kuro_sdfu_request_parse((const uint8_t[]){0x06,0x03}, 2, &r));
+    assert(!kuro_sdfu_request_parse((const uint8_t[]){0x08}, 1, &r));
+    assert(!kuro_sdfu_request_parse(NULL, 1, &r));
+    assert(!kuro_sdfu_request_parse(set_prn, sizeof(set_prn), NULL));
+
+    assert(kuro_sdfu_response_build(0x07, 1, (const uint8_t[]){0x00,0x04},
+                                   2, response, sizeof(response)) == 5);
+    assert(memcmp(response, (const uint8_t[]){0x60,0x07,0x01,0x00,0x04}, 5) == 0);
+    assert(kuro_sdfu_response_build(0x07, 1, NULL, 0, response, 2) == 0);
+    assert(kuro_sdfu_response_build(0x07, 1, NULL, 1, response, sizeof(response)) == 0);
+
+    kuro_sdfu_write_u32_le(response, 0x78563412u);
+    assert(kuro_sdfu_read_u32_le(response) == 0x78563412u);
+    return 0;
+}
