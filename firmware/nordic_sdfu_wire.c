@@ -2,6 +2,13 @@
 
 #define RESPONSE_HEADER_SIZE 3u
 
+bool kuro_sdfu_is_session_start(const uint8_t *packet, size_t length)
+{
+    if (packet == NULL) return false;
+    return ((length == 1u) && (packet[0] == KURO_SDFU_OP_PROTOCOL_VERSION)) ||
+           ((length == 3u) && (packet[0] == KURO_SDFU_OP_SET_PRN));
+}
+
 bool kuro_sdfu_request_parse(const uint8_t *packet, size_t length,
                              kuro_sdfu_request_t *request)
 {
