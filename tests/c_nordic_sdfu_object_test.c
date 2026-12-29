@@ -156,6 +156,10 @@ int main(void)
     assert(kuro_sdfu_read_u32_le(r + 7) == 0x094C80F1u);
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 1);
+    /* OpenDFU may resend Execute after a lost response or at a chunk boundary. */
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+    assert(mock.executes == 1);
     /* A Nordic data object remains selected after Execute. The next object
        starts at the previous cumulative offset, without another Select. */
     assert(send(&s, create_data_2, sizeof(create_data_2), r) == 3);
@@ -202,6 +206,13 @@ int main(void)
         assert(mock.writes == 1 && mock.offset == 3);
         assert(send(&s, execute, sizeof(execute), r) == 3);
         assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+        /* A repeated Select reports the fully committed command offset, and
+           the follow-up Execute is an idempotent success. */
+        assert(send(&s, select_command, sizeof(select_command), r) == 15);
+        assert(kuro_sdfu_read_u32_le(r + 7) == 3);
+        assert(send(&s, execute, sizeof(execute), r) == 3);
+        assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
+        assert(mock.executes == 1);
     }
 
     /* A new Nordic Set-PRN transaction must be able to recover from an
