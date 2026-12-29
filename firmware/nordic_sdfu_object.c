@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#define RESPONSE_MAX_PAYLOAD 8u
+#define RESPONSE_MAX_PAYLOAD 12u
 #define CRC32_POLY 0xEDB88320u
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t length)
@@ -103,7 +103,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         max_size = type == KURO_SDFU_OBJECT_COMMAND
                  ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
         if (info.max_size != 0 && info.max_size < max_size) max_size = info.max_size;
-        if (max_size == 0 || info.offset > max_size) {
+        if (max_size == 0 || (info.offset & 3u) != 0) {
             result = KURO_SDFU_RESULT_OPERATION_FAILED;
             break;
         }
@@ -130,7 +130,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         if (!valid_type(type)) {
             result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
         } else if (!s->selected || s->object_type != type || s->created ||
-                   size == 0 || size > limit) {
+                   size == 0 || size > limit || size > UINT32_MAX - s->offset) {
             result = KURO_SDFU_RESULT_INVALID_PARAMETER;
         } else if (s->backend.create == NULL ||
                    !s->backend.create(s->backend.context, type, size)) {
