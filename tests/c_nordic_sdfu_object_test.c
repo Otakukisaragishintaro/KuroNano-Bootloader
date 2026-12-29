@@ -108,6 +108,9 @@ int main(void)
     assert(send(&s, mtu, sizeof(mtu), r) == 5);
     assert(kuro_sdfu_read_u16_le(r + 3) == 128);
 
+    /* Abort must cancel the backend session even between data objects. */
+    assert(send(&s, abort_cmd, sizeof(abort_cmd), r) == 0);
+    assert(mock.aborts == 1);
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(r[2] != KURO_SDFU_RESULT_SUCCESS);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
@@ -115,7 +118,7 @@ int main(void)
     assert(send(&s, select_data, sizeof(select_data), r) == 3);
     assert(r[2] == KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED);
     assert(send(&s, abort_cmd, sizeof(abort_cmd), r) == 0);
-    assert(mock.aborts == 1);
+    assert(mock.aborts == 2);
     kuro_sdfu_object_session_reset(&s);
     return 0;
 }
