@@ -72,7 +72,10 @@ size_t kuro_sdfu_object_take_prn_response(kuro_sdfu_object_session_t *s,
     kuro_sdfu_write_u32_le(payload + 4, crc32_value(s->crc_state));
     length = reply(KURO_SDFU_OP_CHECKSUM, KURO_SDFU_RESULT_SUCCESS,
                    payload, sizeof(payload), out, cap);
-    if (length != 0) s->prn_pending = false;
+    if (length != 0) {
+        s->prn_pending = false;
+        s->write_count = 0;
+    }
     return length;
 }
 
