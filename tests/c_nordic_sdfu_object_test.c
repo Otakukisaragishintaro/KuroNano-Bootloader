@@ -1,0 +1,88 @@
+#include "nordic_sdfu_object.h"
+
+#include <assert.h>
+#include <string.h>
+
+typedef struct {
+    uint8_t bytes[64];
+    uint32_t size;
+    uint32_t offset;
+    unsigned creates, writes, executes, aborts;
+} mock_t;
+
+static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
+{
+    mock_t *m = ctx;
+    (void)type;
+    info->max_size = 64;
+    info->offset = m->offset;
+    info->crc32 = 0;
+    return true;
+}
+static bool mock_create(void *ctx, uint8_t type, uint32_t size)
+{
+    mock_t *m = ctx; (void)type;
+    m->size = size; m->offset = 0; ++m->creates; return true;
+}
+static bool mock_write(void *ctx, uint8_t type, uint32_t offset,
+                       const uint8_t *data, size_t length)
+{
+    mock_t *m = ctx; (void)type;
+    if (offset != m->offset || offset + length > sizeof(m->bytes)) return false;
+    memcpy(m->bytes + offset, data, length);
+    m->offset += (uint32_t)length; ++m->writes; return true;
+}
+static bool mock_execute(void *ctx, uint8_t type, uint32_t size)
+{
+    mock_t *m = ctx; (void)type;
+    if (size != m->size || m->offset != size) return false;
+    ++m->executes; return true;
+}
+static bool mock_abort(void *ctx, uint8_t type)
+{
+    mock_t *m = ctx; (void)type; ++m->aborts; return true;
+}
+static size_t send(kuro_sdfu_object_session_t *s, const uint8_t *p, size_t n,
+                   uint8_t *r)
+{
+    return kuro_sdfu_object_process(s, p, n, r, 32);
+}
+int main(void)
+{
+    mock_t mock = {0};
+    kuro_sdfu_backend_t backend = {
+        .select = mock_select, .create = mock_create, .write = mock_write,
+        .execute = mock_execute, .abort = mock_abort, .context = &mock,
+        .max_data_object_size = 64, .serial_mtu = 128
+    };
+    kuro_sdfu_object_session_t s;
+    uint8_t r[32];
+    const uint8_t select_data[] = {0x06, 2};
+    const uint8_t create_data[] = {0x01, 2, 8, 0, 0, 0};
+    const uint8_t write_a[] = {0x08, 1, 2, 3, 4};
+    const uint8_t write_b[] = {0x08, 5, 6, 7, 8};
+    const uint8_t checksum[] = {0x03};
+    const uint8_t execute[] = {0x04};
+    const uint8_t mtu[] = {0x07};
+
+    kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, select_data, sizeof(select_data), r) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 64);
+    assert(send(&s, create_data, sizeof(create_data), r) == 3);
+    assert(mock.creates == 1);
+    assert(send(&s, write_a, sizeof(write_a), r) == 0);
+    assert(send(&s, write_b, sizeof(write_b), r) == 0);
+    assert(mock.writes == 2);
+    assert(send(&s, checksum, sizeof(checksum), r) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 8);
+    assert(kuro_sdfu_read_u32_le(r + 7) == 0x3FCA88C5u);
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(mock.executes == 1);
+    assert(send(&s, mtu, sizeof(mtu), r) == 5);
+    assert(kuro_sdfu_read_u16_le(r + 3) == 128);
+
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(r[2] != KURO_SDFU_RESULT_SUCCESS);
+    kuro_sdfu_object_session_reset(&s);
+    return 0;
+}
