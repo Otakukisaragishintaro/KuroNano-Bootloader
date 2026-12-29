@@ -1,0 +1,195 @@
+#include "nordic_sdfu_object.h"
+
+#include <string.h>
+
+#define RESPONSE_MAX_PAYLOAD 8u
+#define CRC32_POLY 0xEDB88320u
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t length)
+{
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? CRC32_POLY : 0u);
+    }
+    return crc;
+}
+
+static uint32_t crc32_value(uint32_t state)
+{
+    return state ^ 0xFFFFFFFFu;
+}
+
+static size_t reply(uint8_t opcode, uint8_t result, const uint8_t *payload,
+                    size_t payload_length, uint8_t *out, size_t capacity)
+{
+    return kuro_sdfu_response_build(opcode, result, payload, payload_length,
+                                    out, capacity);
+}
+
+static size_t fail(uint8_t opcode, uint8_t result, uint8_t *out, size_t cap)
+{
+    return reply(opcode, result, NULL, 0, out, cap);
+}
+
+static bool valid_type(uint8_t type)
+{
+    return type == KURO_SDFU_OBJECT_COMMAND || type == KURO_SDFU_OBJECT_DATA;
+}
+
+void kuro_sdfu_object_session_init(kuro_sdfu_object_session_t *s,
+                                   const kuro_sdfu_backend_t *backend)
+{
+    if (s == NULL) return;
+    memset(s, 0, sizeof(*s));
+    if (backend != NULL) s->backend = *backend;
+}
+
+void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
+{
+    if (s == NULL) return;
+    if (s->created && s->backend.abort != NULL)
+        (void)s->backend.abort(s->backend.context, s->object_type);
+    s->selected = false;
+    s->created = false;
+    s->object_type = 0;
+    s->object_size = 0;
+    s->offset = 0;
+    s->crc_state = 0xFFFFFFFFu;
+    s->write_count = 0;
+    s->prn = 0;
+}
+
+size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
+                                const uint8_t *packet, size_t length,
+                                uint8_t *out, size_t cap)
+{
+    kuro_sdfu_request_t req;
+    uint8_t payload[RESPONSE_MAX_PAYLOAD];
+    uint8_t result = KURO_SDFU_RESULT_SUCCESS;
+    size_t payload_len = 0;
+    if (s == NULL || out == NULL ||
+        !kuro_sdfu_request_parse(packet, length, &req)) return 0;
+
+    switch (req.opcode) {
+    case KURO_SDFU_OP_PROTOCOL_VERSION:
+        payload[0] = 1u;
+        payload_len = 1;
+        break;
+    case KURO_SDFU_OP_SET_PRN:
+        s->prn = kuro_sdfu_read_u16_le(req.payload);
+        break;
+    case KURO_SDFU_OP_GET_SERIAL_MTU:
+        if (s->backend.serial_mtu == 0) result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        else {
+            kuro_sdfu_write_u16_le(payload, s->backend.serial_mtu);
+            payload_len = 2;
+        }
+        break;
+    case KURO_SDFU_OP_PING:
+        payload[0] = req.payload[0];
+        payload_len = 1;
+        break;
+    case KURO_SDFU_OP_SELECT_OBJECT: {
+        uint8_t type = req.payload[0];
+        kuro_sdfu_object_info_t info;
+        uint32_t max_size;
+        if (!valid_type(type) || s->backend.select == NULL ||
+            !s->backend.select(s->backend.context, type, &info)) {
+            result = KURO_SDFU_RESULT_OPERATION_FAILED;
+            break;
+        }
+        max_size = type == KURO_SDFU_OBJECT_COMMAND
+                 ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
+        if (info.max_size != 0 && info.max_size < max_size) max_size = info.max_size;
+        if (max_size == 0 || info.offset > max_size) {
+            result = KURO_SDFU_RESULT_OPERATION_FAILED;
+            break;
+        }
+        s->selected = true;
+        s->created = false;
+        s->object_type = type;
+        s->object_size = 0;
+        s->offset = info.offset;
+        s->crc_state = 0xFFFFFFFFu;
+        /* Nordic Select reports the backend's CRC for already committed bytes. */
+        kuro_sdfu_write_u32_le(payload, max_size);
+        kuro_sdfu_write_u32_le(payload + 4, info.offset);
+        payload_len = 8;
+        /* The current object CRC is returned by Checksum after selecting.
+         * Keep the reported CRC separately by seeding the internal state. */
+        s->crc_state = info.crc32 ^ 0xFFFFFFFFu;
+        break;
+    }
+    case KURO_SDFU_OP_CREATE_OBJECT: {
+        uint8_t type = req.payload[0];
+        uint32_t size = kuro_sdfu_read_u32_le(req.payload + 1);
+        uint32_t limit = type == KURO_SDFU_OBJECT_COMMAND
+                       ? KURO_SDFU_COMMAND_MAX_SIZE : s->backend.max_data_object_size;
+        if (!valid_type(type)) {
+            result = KURO_SDFU_RESULT_UNSUPPORTED_TYPE;
+        } else if (!s->selected || s->object_type != type || s->created ||
+                   size == 0 || size > limit) {
+            result = KURO_SDFU_RESULT_INVALID_PARAMETER;
+        } else if (s->backend.create == NULL ||
+                   !s->backend.create(s->backend.context, type, size)) {
+            result = KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES;
+        } else {
+            s->created = true;
+            s->object_size = size;
+            s->offset = 0;
+            s->crc_state = 0xFFFFFFFFu;
+            s->write_count = 0;
+        }
+        break;
+    }
+    case KURO_SDFU_OP_WRITE:
+        if (!s->created || req.payload_length == 0 ||
+            req.payload_length > s->object_size - s->offset ||
+            (s->offset & 3u) != 0 ||
+            s->backend.write == NULL ||
+            !s->backend.write(s->backend.context, s->object_type, s->offset,
+                              req.payload, req.payload_length)) {
+            return fail(req.opcode, KURO_SDFU_RESULT_OPERATION_FAILED, out, cap);
+        }
+        s->crc_state = crc32_update(s->crc_state, req.payload, req.payload_length);
+        s->offset += (uint32_t)req.payload_length;
+        ++s->write_count;
+        /* Write has no immediate response in the Nordic serial protocol. */
+        return 0;
+    case KURO_SDFU_OP_CHECKSUM:
+        kuro_sdfu_write_u32_le(payload, s->offset);
+        kuro_sdfu_write_u32_le(payload + 4, crc32_value(s->crc_state));
+        payload_len = 8;
+        break;
+    case KURO_SDFU_OP_EXECUTE:
+        if (!s->created || s->offset != s->object_size ||
+            s->backend.execute == NULL ||
+            !s->backend.execute(s->backend.context, s->object_type, s->object_size)) {
+            result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        } else {
+            s->created = false;
+            s->object_size = 0;
+            s->selected = false;
+            s->offset = 0;
+            s->crc_state = 0xFFFFFFFFu;
+            s->write_count = 0;
+        }
+        break;
+    case KURO_SDFU_OP_ABORT:
+        if (s->created && s->backend.abort != NULL &&
+            !s->backend.abort(s->backend.context, s->object_type))
+            result = KURO_SDFU_RESULT_OPERATION_FAILED;
+        s->created = false;
+        s->selected = false;
+        s->object_size = 0;
+        s->offset = 0;
+        s->crc_state = 0xFFFFFFFFu;
+        s->write_count = 0;
+        break;
+    default:
+        result = KURO_SDFU_RESULT_OPERATION_NOT_PERMITTED;
+        break;
+    }
+    return reply(req.opcode, result, payload, payload_len, out, cap);
+}
