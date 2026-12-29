@@ -129,6 +129,7 @@ static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t 
     if (info == NULL) return false;
     info->max_size = (type == KURO_SDFU_OBJECT_COMMAND) ?
                      SDFU_COMMAND_CAPACITY : SDFU_DATA_OBJECT_SIZE;
+    info->remaining_size = 0u;
     if (type == KURO_SDFU_OBJECT_COMMAND)
     {
         info->offset = m_command_committed_size;
@@ -138,6 +139,8 @@ static bool backend_select(void *context, uint8_t type, kuro_sdfu_object_info_t 
     {
         info->offset = m_data_committed_offset;
         info->crc32 = crc32_value_for_state(m_data_committed_crc_state);
+        if (m_update_started && m_data_committed_offset <= m_total_image_size)
+            info->remaining_size = m_total_image_size - m_data_committed_offset;
     }
     return true;
 }
