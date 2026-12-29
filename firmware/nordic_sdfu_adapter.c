@@ -48,7 +48,7 @@ static uint32_t m_command_committed_crc32;
 static uint32_t m_total_image_size;
 static uint32_t m_data_offset;
 static uint32_t m_data_crc_state = 0xFFFFFFFFu;
-/* Nordic Select Object exposes only bytes committed by Execute. */
+/* Select reports live receive progress; keep Execute's rollback boundary separately. */
 static uint32_t m_data_committed_offset;
 static uint32_t m_data_committed_crc_state = 0xFFFFFFFFu;
 static uint32_t m_write_buffer[SDFU_WRITE_CAPACITY / 4u] __attribute__((aligned(4)));
