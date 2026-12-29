@@ -74,8 +74,11 @@ void kuro_sdfu_object_session_reset(kuro_sdfu_object_session_t *s)
     s->selected = false;
     s->created = false;
     s->execute_completed = false;
+    s->resume_pending = false;
     s->object_type = 0;
     s->object_size = 0;
+    s->selected_max_size = 0;
+    s->selected_remaining_size = 0;
     s->object_end = 0;
     s->offset = 0;
     s->crc_state = 0xFFFFFFFFu;
@@ -183,6 +186,10 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->selected = true;
         s->created = false;
         s->execute_completed = (info.offset != 0u);
+        s->resume_pending = (type == KURO_SDFU_OBJECT_DATA &&
+                             info.offset != 0u && info.remaining_size != 0u);
+        s->selected_max_size = max_size;
+        s->selected_remaining_size = info.remaining_size;
         s->object_type = type;
         s->object_size = 0;
         s->offset = info.offset;
@@ -225,6 +232,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
             s->offset = s->committed_offset;
             s->crc_state = s->committed_crc_state;
             s->execute_completed = false;
+            s->resume_pending = false;
             s->created = true;
             s->object_size = size;
             s->object_end = s->committed_offset + size;
@@ -233,6 +241,28 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         break;
     }
     case KURO_SDFU_OP_WRITE:
+        /* OpenDFU resumes a committed object boundary by selecting the object,
+         * re-sending Execute, then continuing with Write without another
+         * Create. Re-open that next object lazily on its first resumed Write. */
+        if (!s->created && s->resume_pending)
+        {
+            uint32_t resume_size = s->selected_max_size;
+            if (resume_size > s->selected_remaining_size)
+                resume_size = s->selected_remaining_size;
+            if (resume_size == 0u ||
+                resume_size > UINT32_MAX - s->committed_offset)
+                return fail(req.opcode, KURO_SDFU_RESULT_INVALID_PARAMETER, out, cap);
+            if (s->backend.create == NULL ||
+                !s->backend.create(s->backend.context, s->object_type, resume_size))
+                return fail(req.opcode, KURO_SDFU_RESULT_INSUFFICIENT_RESOURCES, out, cap);
+            s->offset = s->committed_offset;
+            s->crc_state = s->committed_crc_state;
+            s->object_size = resume_size;
+            s->object_end = s->committed_offset + resume_size;
+            s->created = true;
+            s->execute_completed = false;
+            s->resume_pending = false;
+        }
         /* Reject protocol/object-state errors explicitly. Do not ask the
          * backend for a stale write result when its callback was never run. */
         if (!s->created)
@@ -287,6 +317,7 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
                 s->committed_crc_state = s->crc_state;
                 s->created = false;
                 s->execute_completed = true;
+                s->resume_pending = false;
                 s->object_size = 0;
                 s->object_end = 0;
             }
@@ -302,8 +333,11 @@ size_t kuro_sdfu_object_process(kuro_sdfu_object_session_t *s,
         s->created = false;
         s->selected = false;
         s->execute_completed = false;
+        s->resume_pending = false;
         s->object_size = 0;
         s->object_end = 0;
+        s->selected_max_size = 0;
+        s->selected_remaining_size = 0;
         s->offset = 0;
         s->crc_state = 0xFFFFFFFFu;
         s->committed_offset = 0;
