@@ -172,16 +172,14 @@ replace_once(
 #ifdef NORDIC_SDFU_SHA256
     if (dfu_init_nordic_pending())
     {
-        if (IMAGE_WRITE_IN_PROGRESS() || (m_dfu_state != DFU_STATE_RX_INIT_PKT))
-        {
+        /* USB SDFU uses the synchronous flash-prepare path. The adapter has
+         * already parsed and validated Nordic INIT metadata; enter the same
+         * data-receive state directly, without fabricating INIT_PACKET bytes. */
+        if (IMAGE_WRITE_IN_PROGRESS() || (m_dfu_state != DFU_STATE_RDY))
             return NRF_ERROR_INVALID_STATE;
-        }
 
         dfu_init_nordic_start_complete();
-        /* Nordic INIT data is validated by the adapter, not the legacy
-         * Adafruit init-packet buffer. Avoid accumulating synthetic words. */
         m_init_packet_length = 0;
-        memset(m_init_packet, 0, sizeof(m_init_packet));
         m_dfu_state = DFU_STATE_RX_DATA_PKT;
         return NRF_SUCCESS;
     }
