@@ -28,11 +28,14 @@ typedef struct {
 static bool mock_select(void *ctx, uint8_t type, kuro_sdfu_object_info_t *info)
 {
     mock_t *m = ctx;
-    (void)type;
-    info->max_size = 64;
-    info->offset = m->committed_offset;
-    info->crc32 = mock_crc32(m->bytes, m->committed_offset);
-    info->remaining_size = (uint32_t)sizeof(m->bytes) - m->committed_offset;
+    info->max_size = (type == KURO_SDFU_OBJECT_COMMAND) ? 256u : 16u;
+    info->offset = m->offset;
+    info->crc32 = mock_crc32(m->bytes, m->offset);
+    info->committed_offset = m->committed_offset;
+    info->committed_crc32 = mock_crc32(m->bytes, m->committed_offset);
+    info->remaining_size = (type == KURO_SDFU_OBJECT_COMMAND) ?
+        ((m->size > m->offset) ? (m->size - m->offset) : 0u) :
+        ((uint32_t)sizeof(m->bytes) - m->offset);
     return true;
 }
 static bool mock_create(void *ctx, uint8_t type, uint32_t size)
@@ -59,6 +62,7 @@ static uint8_t mock_execute(void *ctx, uint8_t type, uint32_t size)
     if (m->execute_result != 0u) return m->execute_result;
     ++m->executes;
     m->committed_offset = m->offset;
+    m->object_start = m->offset;
     return KURO_SDFU_RESULT_SUCCESS;
 }
 static bool mock_abort(void *ctx, uint8_t type)
@@ -91,7 +95,7 @@ int main(void)
         .execute = mock_execute, .abort = mock_abort,
         .get_hardware_version = mock_hardware_version,
         .get_firmware_version = mock_firmware_version, .context = &mock,
-        .max_data_object_size = 64, .serial_mtu = 128
+        .max_data_object_size = 16, .serial_mtu = 128
     };
     kuro_sdfu_object_session_t s;
     uint8_t r[32];
@@ -110,10 +114,11 @@ int main(void)
     const uint8_t protocol_version[] = {0x00};
     const uint8_t hardware_version[] = {0x0A};
     const uint8_t firmware_version[] = {0x0B, 0};
-    const uint8_t create_data_2[] = {0x01, 2, 12, 0, 0, 0};
+    const uint8_t create_data_2[] = {0x01, 2, 16, 0, 0, 0};
     const uint8_t write_e[] = {0x08, 17, 18, 19, 20};
     const uint8_t write_f[] = {0x08, 21, 22, 23, 24};
     const uint8_t write_g[] = {0x08, 25, 26, 27, 28};
+    const uint8_t write_h[] = {0x08, 29, 30, 31, 32};
 
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, protocol_version, sizeof(protocol_version), r) == 4);
@@ -166,7 +171,7 @@ int main(void)
     assert(mock.writes == 5);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
     assert(kuro_sdfu_read_u32_le(r + 3) == 16);
-    assert(kuro_sdfu_read_u32_le(r + 7) == 0x094C80F1u);
+    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 16));
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 1);
     /* OpenDFU may resend Execute after a lost response or at a chunk boundary. */
@@ -185,9 +190,11 @@ int main(void)
        three writes in this object, not two due to a leftover prior count. */
     assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
     assert(kuro_sdfu_read_u32_le(r + 3) == 28);
+    assert(send(&s, write_h, sizeof(write_h), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 0);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 28);
-    assert(kuro_sdfu_read_u32_le(r + 7) == 0x582A244Cu);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 32);
+    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 32));
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(mock.executes == 2);
 
@@ -195,16 +202,35 @@ int main(void)
        object, sends an idempotent Execute, then resumes with Write directly. */
     kuro_sdfu_object_session_init(&s, &backend);
     assert(send(&s, select_data, sizeof(select_data), r) == 15);
-    assert(kuro_sdfu_read_u32_le(r + 7) == 28);
-    assert(s.crc_state == (mock_crc32(mock.bytes, 28) ^ 0xFFFFFFFFu));
+    assert(kuro_sdfu_read_u32_le(r + 7) == 32);
+    assert(s.crc_state == (mock_crc32(mock.bytes, 32) ^ 0xFFFFFFFFu));
     assert(send(&s, execute, sizeof(execute), r) == 3);
     assert(r[2] == KURO_SDFU_RESULT_SUCCESS);
     assert(send(&s, write_a, sizeof(write_a), r) == 0);
-    assert(s.created && s.object_size == 36 && s.offset == 32);
-    assert(mock.offset == 32 && mock.creates == 4);
+    assert(s.created && s.object_size == 16 && s.offset == 36);
+    assert(mock.offset == 36 && mock.creates == 3);
     assert(send(&s, checksum, sizeof(checksum), r) == 11);
-    assert(kuro_sdfu_read_u32_le(r + 3) == 32);
-    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 32));
+    assert(kuro_sdfu_read_u32_le(r + 3) == 36);
+    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 36));
+
+    /* Reconnect halfway through an object. Select must return the live offset
+       and CRC so OpenDFU resumes the same object without Create or erase. */
+    kuro_sdfu_object_session_init(&s, &backend);
+    assert(send(&s, select_data, sizeof(select_data), r) == 15);
+    assert(kuro_sdfu_read_u32_le(r + 7) == 36);
+    assert(kuro_sdfu_read_u32_le(r + 11) == mock_crc32(mock.bytes, 36));
+    assert(s.created && s.object_size == 16 && s.offset == 36 &&
+           s.committed_offset == 32 && s.object_end == 48);
+    assert(send(&s, write_b, sizeof(write_b), r) == 0);
+    assert(send(&s, write_c, sizeof(write_c), r) == 0);
+    assert(send(&s, write_d, sizeof(write_d), r) == 0);
+    assert(kuro_sdfu_object_take_prn_response(&s, r, sizeof(r)) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 48);
+    assert(send(&s, checksum, sizeof(checksum), r) == 11);
+    assert(kuro_sdfu_read_u32_le(r + 3) == 48);
+    assert(kuro_sdfu_read_u32_le(r + 7) == mock_crc32(mock.bytes, 48));
+    assert(send(&s, execute, sizeof(execute), r) == 3);
+    assert(mock.executes == 3);
 
     assert(send(&s, mtu, sizeof(mtu), r) == 5);
     assert(kuro_sdfu_read_u16_le(r + 3) == 128);
