@@ -178,7 +178,6 @@ static bool start_from_command(void)
     uint32_t total;
     uint64_t total_wide;
     uint32_t result;
-    uint32_t dummy_init_word = 0;
 
     if (!kuro_nordic_init_parse(m_command, m_command_received, &init))
         return false;
@@ -220,14 +219,10 @@ static bool start_from_command(void)
         return false;
     }
 
-    /* Move the existing Adafruit single-bank state machine through its
-     * INIT-received transition. Nordic INIT metadata was already validated
-     * above; the patched completion handler skips legacy CRC16 parsing. */
-    packet.packet_type = INIT_PACKET;
-    packet.params.data_packet.packet_length = 1;
-    packet.params.data_packet.p_data_packet = &dummy_init_word;
-    result = dfu_init_pkt_handle(&packet);
-    if (result == NRF_SUCCESS) result = dfu_init_pkt_complete();
+    /* Nordic INIT was fully parsed and prevalidated above. Reuse the
+     * Adafruit completion transition directly; do not inject synthetic
+     * INIT_PACKET data into its legacy 128-byte init buffer. */
+    result = dfu_init_pkt_complete();
     if (result != NRF_SUCCESS)
     {
         dfu_reset();
