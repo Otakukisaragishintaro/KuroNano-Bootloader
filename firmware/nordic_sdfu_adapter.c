@@ -390,13 +390,6 @@ void kuro_nordic_sdfu_tx_available(void)
     tx_try();
 }
 
-/* TinyUSB calls this only after a CDC bulk-IN transfer has completed. */
-void tud_cdc_tx_complete_cb(uint8_t itf)
-{
-    if (itf == 0u)
-        kuro_nordic_sdfu_cdc_tx_complete();
-}
-
 void kuro_nordic_sdfu_close(void)
 {
     /* An interrupted flash transaction must not leave the single-bank DFU
